@@ -1,9 +1,10 @@
 // Service Worker — cache tout ce qu'il faut pour le mode hors-ligne
-const CACHE_NAME = 'hsk-trainer-v1';
+const CACHE_NAME = 'hsk-trainer-v2';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './hsk-content.js',
   './icon-192.png',
   './icon-512.png',
   // CDN libs (mises en cache à la 1ère visite, puis dispo offline)

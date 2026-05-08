@@ -64,6 +64,9 @@
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
+  <!-- HSK content pack (vocabulaire + structures, exposé en globaux) -->
+  <script src="./hsk-content.js"></script>
+
   <!-- Code de l'app, transpilé à la volée par Babel -->
   <script type="text/babel" data-presets="react" data-type="module">
     const { useState, useEffect, useRef, useMemo } = React;
@@ -72,58 +75,20 @@
 // ============================================================
 // DATASET HSK1 — échantillon de démarrage (50 mots)
 // ============================================================
-const HSK1_DATA = [
-  { id: 1, hanzi: '我', pinyin: 'wǒ', fr: 'je, moi', tags: ['hsk1', 'pronom'] },
-  { id: 2, hanzi: '你', pinyin: 'nǐ', fr: 'tu, toi', tags: ['hsk1', 'pronom'] },
-  { id: 3, hanzi: '他', pinyin: 'tā', fr: 'il, lui', tags: ['hsk1', 'pronom'] },
-  { id: 4, hanzi: '她', pinyin: 'tā', fr: 'elle', tags: ['hsk1', 'pronom'] },
-  { id: 5, hanzi: '们', pinyin: 'men', fr: 'suffixe pluriel', tags: ['hsk1', 'particule'] },
-  { id: 6, hanzi: '是', pinyin: 'shì', fr: 'être', tags: ['hsk1', 'verbe'] },
-  { id: 7, hanzi: '不', pinyin: 'bù', fr: 'ne...pas', tags: ['hsk1', 'adverbe'] },
-  { id: 8, hanzi: '有', pinyin: 'yǒu', fr: 'avoir', tags: ['hsk1', 'verbe'] },
-  { id: 9, hanzi: '没', pinyin: 'méi', fr: 'ne pas avoir', tags: ['hsk1', 'adverbe'] },
-  { id: 10, hanzi: '好', pinyin: 'hǎo', fr: 'bon, bien', tags: ['hsk1', 'adjectif'] },
-  { id: 11, hanzi: '吗', pinyin: 'ma', fr: 'particule interrogative', tags: ['hsk1', 'particule'] },
-  { id: 12, hanzi: '什么', pinyin: 'shén me', fr: 'quoi, que', tags: ['hsk1', 'pronom'] },
-  { id: 13, hanzi: '谁', pinyin: 'shéi', fr: 'qui', tags: ['hsk1', 'pronom'] },
-  { id: 14, hanzi: '哪', pinyin: 'nǎ', fr: 'lequel, où', tags: ['hsk1', 'pronom'] },
-  { id: 15, hanzi: '这', pinyin: 'zhè', fr: 'ceci, ce', tags: ['hsk1', 'pronom'] },
-  { id: 16, hanzi: '那', pinyin: 'nà', fr: 'cela, ça', tags: ['hsk1', 'pronom'] },
-  { id: 17, hanzi: '人', pinyin: 'rén', fr: 'personne', tags: ['hsk1', 'nom'] },
-  { id: 18, hanzi: '中国', pinyin: 'Zhōng guó', fr: 'Chine', tags: ['hsk1', 'nom', 'lieu'] },
-  { id: 19, hanzi: '学生', pinyin: 'xué shēng', fr: 'élève, étudiant', tags: ['hsk1', 'nom'] },
-  { id: 20, hanzi: '老师', pinyin: 'lǎo shī', fr: 'professeur', tags: ['hsk1', 'nom'] },
-  { id: 21, hanzi: '朋友', pinyin: 'péng yǒu', fr: 'ami', tags: ['hsk1', 'nom'] },
-  { id: 22, hanzi: '爸爸', pinyin: 'bà ba', fr: 'papa', tags: ['hsk1', 'nom', 'famille'] },
-  { id: 23, hanzi: '妈妈', pinyin: 'mā ma', fr: 'maman', tags: ['hsk1', 'nom', 'famille'] },
-  { id: 24, hanzi: '叫', pinyin: 'jiào', fr: 's\'appeler', tags: ['hsk1', 'verbe'] },
-  { id: 25, hanzi: '看', pinyin: 'kàn', fr: 'regarder, voir', tags: ['hsk1', 'verbe'] },
-  { id: 26, hanzi: '听', pinyin: 'tīng', fr: 'écouter', tags: ['hsk1', 'verbe'] },
-  { id: 27, hanzi: '说', pinyin: 'shuō', fr: 'parler, dire', tags: ['hsk1', 'verbe'] },
-  { id: 28, hanzi: '吃', pinyin: 'chī', fr: 'manger', tags: ['hsk1', 'verbe'] },
-  { id: 29, hanzi: '喝', pinyin: 'hē', fr: 'boire', tags: ['hsk1', 'verbe'] },
-  { id: 30, hanzi: '去', pinyin: 'qù', fr: 'aller', tags: ['hsk1', 'verbe'] },
-  { id: 31, hanzi: '来', pinyin: 'lái', fr: 'venir', tags: ['hsk1', 'verbe'] },
-  { id: 32, hanzi: '在', pinyin: 'zài', fr: 'être à, être en train de', tags: ['hsk1', 'verbe'] },
-  { id: 33, hanzi: '爱', pinyin: 'ài', fr: 'aimer', tags: ['hsk1', 'verbe'] },
-  { id: 34, hanzi: '想', pinyin: 'xiǎng', fr: 'penser, vouloir', tags: ['hsk1', 'verbe'] },
-  { id: 35, hanzi: '会', pinyin: 'huì', fr: 'savoir, pouvoir', tags: ['hsk1', 'verbe'] },
-  { id: 36, hanzi: '能', pinyin: 'néng', fr: 'pouvoir, être capable', tags: ['hsk1', 'verbe'] },
-  { id: 37, hanzi: '一', pinyin: 'yī', fr: 'un, 1', tags: ['hsk1', 'nombre'] },
-  { id: 38, hanzi: '二', pinyin: 'èr', fr: 'deux, 2', tags: ['hsk1', 'nombre'] },
-  { id: 39, hanzi: '三', pinyin: 'sān', fr: 'trois, 3', tags: ['hsk1', 'nombre'] },
-  { id: 40, hanzi: '今天', pinyin: 'jīn tiān', fr: 'aujourd\'hui', tags: ['hsk1', 'temps'] },
-  { id: 41, hanzi: '明天', pinyin: 'míng tiān', fr: 'demain', tags: ['hsk1', 'temps'] },
-  { id: 42, hanzi: '昨天', pinyin: 'zuó tiān', fr: 'hier', tags: ['hsk1', 'temps'] },
-  { id: 43, hanzi: '现在', pinyin: 'xiàn zài', fr: 'maintenant', tags: ['hsk1', 'temps'] },
-  { id: 44, hanzi: '大', pinyin: 'dà', fr: 'grand', tags: ['hsk1', 'adjectif'] },
-  { id: 45, hanzi: '小', pinyin: 'xiǎo', fr: 'petit', tags: ['hsk1', 'adjectif'] },
-  { id: 46, hanzi: '多', pinyin: 'duō', fr: 'beaucoup', tags: ['hsk1', 'adjectif'] },
-  { id: 47, hanzi: '少', pinyin: 'shǎo', fr: 'peu', tags: ['hsk1', 'adjectif'] },
-  { id: 48, hanzi: '冷', pinyin: 'lěng', fr: 'froid', tags: ['hsk1', 'adjectif'] },
-  { id: 49, hanzi: '热', pinyin: 'rè', fr: 'chaud', tags: ['hsk1', 'adjectif'] },
-  { id: 50, hanzi: '家', pinyin: 'jiā', fr: 'maison, famille', tags: ['hsk1', 'nom'] },
-];
+
+// ============================================================
+// VOCABULAIRE — chargé depuis hsk-content.js (variable globale HSK_VOCAB)
+// 585 mots HSK 1+2+3 + 53 structures grammaticales
+// ============================================================
+// HSK1_DATA est gardé comme alias pour rétrocompat avec le code existant
+const HSK1_DATA = (typeof HSK_VOCAB !== 'undefined') ? HSK_VOCAB : [];
+
+// Helpers pour filtrer par niveau (utilisés ci-dessous)
+function getVocabForLevels(levels) {
+  // levels = ['hsk1'] ou ['hsk1','hsk2'] ou ['hsk1','hsk2','hsk3']
+  return HSK1_DATA.filter(w => w.tags.some(t => levels.includes(t)));
+}
+
 
 const INTERESTS = ['hanzi', 'pinyin', 'sens'];
 
@@ -288,7 +253,13 @@ const C = {
 // UTILITIES
 // ============================================================
 function pickDistractors(correct, allItems, n = 3) {
-  const pool = allItems.filter(i => i.id !== correct.id);
+  // Préférer les distracteurs du même niveau HSK que le mot correct (plus cohérent)
+  const correctLevel = correct.tags.find(t => t.startsWith('hsk'));
+  let pool = allItems.filter(i => i.id !== correct.id && i.tags.includes(correctLevel));
+  // Si pas assez de candidats du même niveau, élargir
+  if (pool.length < n) {
+    pool = allItems.filter(i => i.id !== correct.id);
+  }
   const shuffled = [...pool].sort(() => Math.random() - 0.5);
   return shuffled.slice(0, n);
 }
@@ -301,7 +272,11 @@ function buildSessionQueue(learnerState, profile, allItems) {
 
   if (facets.length === 0) return [];
 
-  for (const item of allItems) {
+  // Filtrer les mots selon les niveaux HSK activés dans le profil
+  const levels = profile.hskLevels && profile.hskLevels.length > 0 ? profile.hskLevels : ['hsk1'];
+  const filteredItems = allItems.filter(w => w.tags.some(t => levels.includes(t)));
+
+  for (const item of filteredItems) {
     for (const facet of facets) {
       const key = `${item.id}_${facet}`;
       const state = learnerState[key] || initialState();
@@ -333,6 +308,7 @@ function HSKApp() {
   const [profile, setProfile] = useState({
     name: 'Matin transport',
     interests: ['hanzi', 'pinyin', 'sens'],
+    hskLevels: ['hsk1'],
     sessionSize: 15,
     newRatio: 0.3,
   });
@@ -355,6 +331,10 @@ function HSKApp() {
           savedProfile.interests = ['hanzi', 'pinyin', 'sens'];
           delete savedProfile.facets;
         }
+        // Rétrocompat : ajouter hskLevels par défaut si absent
+        if (!savedProfile.hskLevels) {
+          savedProfile.hskLevels = ['hsk1'];
+        }
         setProfile(savedProfile);
       }
       if (savedStreak !== null) setStreak(savedStreak || 0);
@@ -375,9 +355,15 @@ function HSKApp() {
   const stats = useMemo(() => {
     const now = Date.now();
     const facets = deriveFacets(profile.interests);
-    let due = 0, newCount = 0, learned = 0, total = HSK1_DATA.length * Math.max(facets.length, 1);
     if (facets.length === 0) return { due: 0, new: 0, learned: 0, total: 0 };
-    for (const item of HSK1_DATA) {
+
+    // Filtrer par niveau HSK
+    const levels = profile.hskLevels && profile.hskLevels.length > 0 ? profile.hskLevels : ['hsk1'];
+    const filtered = HSK1_DATA.filter(w => w.tags.some(t => levels.includes(t)));
+
+    let due = 0, newCount = 0, learned = 0;
+    const total = filtered.length * facets.length;
+    for (const item of filtered) {
       for (const facet of facets) {
         const key = `${item.id}_${facet}`;
         const state = learnerState[key] || initialState();
@@ -387,7 +373,7 @@ function HSKApp() {
       }
     }
     return { due, new: newCount, learned, total };
-  }, [learnerState, profile.interests]);
+  }, [learnerState, profile.interests, profile.hskLevels]);
 
   const handleSessionComplete = () => {
     const today = new Date().toDateString();
@@ -573,7 +559,7 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
         <div>
           <p style={{ fontSize: 14, margin: '0 0 3px' }}>{profile.name}</p>
           <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
-            {profile.interests.join(' · ')} · {profile.sessionSize} cartes
+            {(profile.hskLevels || ['hsk1']).map(l => l.toUpperCase()).join(' + ')} · {profile.interests.join(' · ')}
           </p>
         </div>
         <span style={{ color: C.teal, fontSize: 18 }}>›</span>
@@ -589,7 +575,7 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
       </div>
 
       {/* Progression */}
-      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROGRESSION HSK 1</p>
+      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROGRESSION {(profile.hskLevels || ['hsk1']).map(l => l.toUpperCase()).join(' + ')}</p>
       <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderRadius: 8, padding: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
           <span style={{ fontSize: 13 }}>{stats.learned} / {stats.total} maîtrisés</span>
@@ -605,7 +591,7 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
           }} />
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.textDim }}>
-          <span>{HSK1_DATA.length} mots × {deriveFacets(profile.interests).length} exercices</span>
+          <span>{HSK1_DATA.filter(w => w.tags.some(t => (profile.hskLevels || ['hsk1']).includes(t))).length} mots × {deriveFacets(profile.interests).length} exercices</span>
           <span>Série : {streak} {streak > 1 ? 'jours 🔥' : 'jour'}</span>
         </div>
       </div>
@@ -1228,10 +1214,75 @@ function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding }) {
 
       <div style={{ height: 1, background: C.border, margin: '24px 0' }} />
 
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>
+        NIVEAUX HSK ACTIVÉS
+      </p>
+      <p style={{ fontSize: 11, color: C.textFaint, margin: '0 0 12px', lineHeight: 1.5 }}>
+        Choisis quels niveaux tu travailles dans tes sessions.
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+        {[
+          { id: 'hsk1', label: 'HSK 1', color: C.teal },
+          { id: 'hsk2', label: 'HSK 2', color: C.purple },
+          { id: 'hsk3', label: 'HSK 3', color: C.pink },
+        ].map(opt => {
+          const active = (profile.hskLevels || ['hsk1']).includes(opt.id);
+          const wordCount = HSK1_DATA.filter(w => w.tags.includes(opt.id)).length;
+          return (
+            <button key={opt.id} onClick={() => {
+              setProfile(p => {
+                const current = p.hskLevels || ['hsk1'];
+                const next = current.includes(opt.id)
+                  ? current.filter(x => x !== opt.id)
+                  : [...current, opt.id];
+                if (next.length === 0) return p; // Au moins un niveau
+                return { ...p, hskLevels: next };
+              });
+            }} style={{
+              background: C.bgCard,
+              border: `0.5px solid ${active ? opt.color : C.border}`,
+              borderLeft: `2px solid ${active ? opt.color : C.border}`,
+              color: C.text, padding: 12, borderRadius: 0, fontSize: 13, textAlign: 'left',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            }}>
+              <span style={{ fontWeight: 500 }}>{opt.label} <span style={{ color: C.textDim, fontSize: 11, fontWeight: 400 }}>· {wordCount} mots</span></span>
+              <span style={{ color: active ? opt.color : C.textFaint, fontSize: 16 }}>
+                {active ? '●' : '○'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {(() => {
+        const total = HSK1_DATA.filter(w => w.tags.some(t => (profile.hskLevels || ['hsk1']).includes(t))).length;
+        return (
+          <p style={{ fontSize: 11, color: C.teal, margin: '0 0 24px', textAlign: 'center' }}>
+            → {total} mots dans ton pool actuel
+          </p>
+        );
+      })()}
+
+      <div style={{ height: 1, background: C.border, margin: '24px 0' }} />
+
       <button onClick={onResetOnboarding} style={{
         width: '100%', background: 'transparent', border: `0.5px solid ${C.amber}`,
         color: C.amber, padding: 13, borderRadius: 8, fontSize: 12, letterSpacing: 1,
+        marginBottom: 8,
       }}>↻ REFAIRE L'INTRO</button>
+
+      <button onClick={() => {
+        if (confirm('Réinitialiser TOUTE ta progression ? Cette action est irréversible.')) {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem('hsk_learner_state');
+            localStorage.removeItem('hsk_streak');
+            localStorage.removeItem('hsk_last_session');
+            location.reload();
+          }
+        }
+      }} style={{
+        width: '100%', background: 'transparent', border: `0.5px solid ${C.red}`,
+        color: C.red, padding: 13, borderRadius: 8, fontSize: 12, letterSpacing: 1,
+      }}>⚠ RESET PROGRESSION</button>
     </div>
   );
 }
@@ -1248,7 +1299,9 @@ function StatsScreen({ learnerState, profile, onBack }) {
   const breakdown = useMemo(() => {
     const counts = { new: 0, learning: 0, review: 0, relearning: 0 };
     let totalReps = 0, totalLapses = 0;
-    for (const item of HSK1_DATA) {
+    const levels = profile.hskLevels || ['hsk1'];
+    const filtered = HSK1_DATA.filter(w => w.tags.some(t => levels.includes(t)));
+    for (const item of filtered) {
       for (const facet of facets) {
         const key = `${item.id}_${facet}`;
         const state = learnerState[key] || initialState();
@@ -1257,21 +1310,23 @@ function StatsScreen({ learnerState, profile, onBack }) {
         totalLapses += state.lapses;
       }
     }
-    const total = HSK1_DATA.length * Math.max(facets.length, 1);
+    const total = filtered.length * Math.max(facets.length, 1);
     return { counts, totalReps, totalLapses, total };
-  }, [learnerState, profile.interests]);
+  }, [learnerState, profile.interests, profile.hskLevels]);
 
   const knownItems = useMemo(() => {
     if (facets.length === 0) return [];
+    const levels = profile.hskLevels || ['hsk1'];
+    const filtered = HSK1_DATA.filter(w => w.tags.some(t => levels.includes(t)));
     const items = [];
-    for (const item of HSK1_DATA) {
+    for (const item of filtered) {
       const states = facets.map(f => learnerState[`${item.id}_${f}`] || initialState());
       const avgReps = states.reduce((s, st) => s + st.reps, 0) / facets.length;
       const mastered = states.filter(s => s.reps >= 2 && s.state === 'review').length;
       items.push({ ...item, avgReps, mastered, total: facets.length });
     }
     return items.filter(i => i.avgReps > 0).sort((a, b) => b.mastered - a.mastered);
-  }, [learnerState, profile.interests]);
+  }, [learnerState, profile.interests, profile.hskLevels]);
 
   return (
     <div className="slide-up">
@@ -1370,6 +1425,7 @@ function DialogueScreen({ learnerState, onBack }) {
 function OnboardingScreen({ initialProfile, onComplete }) {
   const [step, setStep] = useState(0);
   const [selectedInterests, setSelectedInterests] = useState(initialProfile.interests || ['hanzi', 'pinyin', 'sens']);
+  const [selectedHskLevels, setSelectedHskLevels] = useState(initialProfile.hskLevels || ['hsk1']);
   const [sessionSize, setSessionSize] = useState(initialProfile.sessionSize || 15);
   const [newRatio, setNewRatio] = useState(initialProfile.newRatio || 0.3);
   const [profileName, setProfileName] = useState(initialProfile.name || 'Mon profil');
@@ -1411,6 +1467,7 @@ function OnboardingScreen({ initialProfile, onComplete }) {
     onComplete({
       name: profileName,
       interests: selectedInterests,
+      hskLevels: selectedHskLevels.length > 0 ? selectedHskLevels : ['hsk1'],
       sessionSize,
       newRatio,
     });
@@ -1419,7 +1476,7 @@ function OnboardingScreen({ initialProfile, onComplete }) {
   return (
     <div className="slide-up">
       <div style={{ display: 'flex', gap: 4, marginBottom: 32 }}>
-        {[0, 1, 2].map(i => (
+        {[0, 1, 2, 3].map(i => (
           <div key={i} style={{
             flex: 1, height: 2, borderRadius: 1,
             background: i <= step ? C.teal : C.border,
@@ -1451,7 +1508,7 @@ function OnboardingScreen({ initialProfile, onComplete }) {
 
       {step === 1 && (
         <>
-          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 2 / 3</p>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 2 / 4</p>
           <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
             Qu'est-ce que tu veux voir ?
           </p>
@@ -1523,7 +1580,98 @@ function OnboardingScreen({ initialProfile, onComplete }) {
 
       {step === 2 && (
         <>
-          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 3 / 3</p>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 3 / 4</p>
+          <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+            Quel niveau HSK ?
+          </p>
+          <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 8px', lineHeight: 1.5 }}>
+            Choisis le ou les niveaux que tu veux étudier. Tu peux les combiner.
+          </p>
+          <p style={{ fontSize: 11, color: C.textFaint, margin: '0 0 24px', lineHeight: 1.5, fontStyle: 'italic' }}>
+            ⓘ Conseil : commence par HSK 1 si tu débutes. Tu pourras ajouter HSK 2 et 3 plus tard.
+          </p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+            {[
+              { id: 'hsk1', label: 'HSK 1', desc: '150 mots — niveau débutant', color: C.teal },
+              { id: 'hsk2', label: 'HSK 2', desc: '150 mots — élémentaire', color: C.purple },
+              { id: 'hsk3', label: 'HSK 3', desc: '285 mots — intermédiaire', color: C.pink },
+            ].map(opt => {
+              const active = selectedHskLevels.includes(opt.id);
+              const wordCount = HSK1_DATA.filter(w => w.tags.includes(opt.id)).length;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => {
+                    setSelectedHskLevels(prev =>
+                      prev.includes(opt.id) ? prev.filter(x => x !== opt.id) : [...prev, opt.id]
+                    );
+                  }}
+                  style={{
+                    background: active ? `linear-gradient(90deg, ${opt.color}15, transparent)` : C.bgCard,
+                    border: `0.5px solid ${active ? opt.color : C.border}`,
+                    borderLeft: `3px solid ${active ? opt.color : C.border}`,
+                    borderRadius: 0, padding: 14, textAlign: 'left',
+                    display: 'flex', alignItems: 'center', gap: 14,
+                    color: C.text,
+                  }}>
+                  <span style={{
+                    fontSize: 18, color: active ? opt.color : C.textFaint,
+                    minWidth: 50, textAlign: 'center', fontWeight: 600, letterSpacing: 1,
+                  }}>{opt.label.replace(' ', '')}</span>
+                  <div style={{ flex: 1 }}>
+                    <p style={{ fontSize: 14, margin: '0 0 3px', fontWeight: 500 }}>{opt.label}</p>
+                    <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>{opt.desc}</p>
+                  </div>
+                  <span style={{
+                    width: 18, height: 18, borderRadius: 4,
+                    border: `1px solid ${active ? opt.color : C.textFaint}`,
+                    background: active ? opt.color : 'transparent',
+                    color: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 12, fontWeight: 700,
+                  }}>{active ? '✓' : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const totalWords = HSK1_DATA.filter(w => w.tags.some(t => selectedHskLevels.includes(t))).length;
+            return (
+              <p style={{
+                fontSize: 11, textAlign: 'center', margin: '0 0 16px',
+                color: selectedHskLevels.length > 0 ? C.teal : C.amber,
+              }}>
+                {selectedHskLevels.length > 0
+                  ? `→ ${totalWords} mots disponibles`
+                  : '⚠ Choisis au moins un niveau'}
+              </p>
+            );
+          })()}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setStep(1)} style={{
+              flex: 1, background: 'transparent', border: `0.5px solid ${C.border}`,
+              color: C.textDim, padding: 14, borderRadius: 8, fontSize: 13,
+            }}>← retour</button>
+            <button
+              onClick={() => setStep(3)}
+              disabled={selectedHskLevels.length === 0}
+              style={{
+                flex: 2,
+                background: selectedHskLevels.length > 0 ? C.teal : C.border,
+                color: selectedHskLevels.length > 0 ? C.bg : C.textDim,
+                border: 'none', padding: 14, borderRadius: 8,
+                fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+              }}
+            >SUIVANT →</button>
+          </div>
+        </>
+      )}
+
+      {step === 3 && (
+        <>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 4 / 4</p>
           <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
             Ton rythme
           </p>
@@ -1568,7 +1716,7 @@ function OnboardingScreen({ initialProfile, onComplete }) {
           />
 
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setStep(1)} style={{
+            <button onClick={() => setStep(2)} style={{
               flex: 1, background: 'transparent', border: `0.5px solid ${C.border}`,
               color: C.textDim, padding: 14, borderRadius: 8, fontSize: 13,
             }}>← retour</button>
