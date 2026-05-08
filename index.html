@@ -158,6 +158,113 @@ function isTTSAvailable() {
 
 
 // ============================================================
+// PACK OFFLINE — gestion du stock d'exercices pré-générés
+// ============================================================
+const PACK_KEY = 'hsk_offline_pack';
+
+// Structure du pack :
+// {
+//   sentences: [{id, target_word, sentence_zh, sentence_pinyin, sentence_fr, options_fr, correct_index, explanation, used: false, generated_at}],
+//   texts: [{id, text_zh, text_pinyin, text_fr, new_words, questions, used: false, generated_at}],
+//   dialogues: [{id, prompts: [{zh, pinyin, fr, response_options}], used: false, generated_at}],
+// }
+
+function loadPack() {
+  try {
+    const raw = localStorage.getItem(PACK_KEY);
+    if (!raw) return { sentences: [], texts: [], dialogues: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      sentences: parsed.sentences || [],
+      texts: parsed.texts || [],
+      dialogues: parsed.dialogues || [],
+    };
+  } catch {
+    return { sentences: [], texts: [], dialogues: [] };
+  }
+}
+
+function savePack(pack) {
+  try {
+    localStorage.setItem(PACK_KEY, JSON.stringify(pack));
+    return true;
+  } catch (e) {
+    console.warn('Pack save failed:', e);
+    return false;
+  }
+}
+
+// Ajouter un exercice au pack
+function addToPack(type, exercise) {
+  const pack = loadPack();
+  const item = {
+    id: `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    ...exercise,
+    used: false,
+    generated_at: Date.now(),
+  };
+  pack[type] = pack[type] || [];
+  pack[type].push(item);
+  savePack(pack);
+  return item;
+}
+
+// Marquer un exercice comme utilisé (mais le garder)
+function markUsed(type, id) {
+  const pack = loadPack();
+  if (!pack[type]) return;
+  const item = pack[type].find(x => x.id === id);
+  if (item) item.used = true;
+  savePack(pack);
+}
+
+// Compter les exos non-utilisés
+function countAvailable(pack = null) {
+  const p = pack || loadPack();
+  return {
+    sentences: (p.sentences || []).filter(x => !x.used).length,
+    texts: (p.texts || []).filter(x => !x.used).length,
+    dialogues: (p.dialogues || []).filter(x => !x.used).length,
+    total:
+      (p.sentences || []).filter(x => !x.used).length +
+      (p.texts || []).filter(x => !x.used).length +
+      (p.dialogues || []).filter(x => !x.used).length,
+  };
+}
+
+// Compter le total (utilisés + non-utilisés)
+function countTotal(pack = null) {
+  const p = pack || loadPack();
+  return {
+    sentences: (p.sentences || []).length,
+    texts: (p.texts || []).length,
+    dialogues: (p.dialogues || []).length,
+  };
+}
+
+// Piocher un exo non-utilisé (ou un exo utilisé si rien d'autre dispo)
+function pickFromPack(type) {
+  const pack = loadPack();
+  const items = pack[type] || [];
+  if (items.length === 0) return null;
+  const fresh = items.filter(x => !x.used);
+  if (fresh.length > 0) return fresh[Math.floor(Math.random() * fresh.length)];
+  // Tous utilisés : on en repioche un au hasard
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+// Effacer tout le pack
+function clearPack() {
+  try {
+    localStorage.removeItem(PACK_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+
+// ============================================================
 // DATASET HSK1 — échantillon de démarrage (50 mots)
 // ============================================================
 
@@ -540,6 +647,7 @@ function HSKApp() {
               saveState('hsk_onboarded', false);
               setScreen('onboarding');
             }}
+            onOpenPack={() => setScreen('pack')}
           />
         )}
         {screen === 'stats' && (
@@ -590,6 +698,13 @@ function HSKApp() {
             onBack={() => setScreen('home')}
           />
         )}
+        {screen === 'pack' && (
+          <PackDownloadScreen
+            profile={profile}
+            learnerState={learnerState}
+            onBack={() => setScreen('home')}
+          />
+        )}
       </div>
     </div>
   );
@@ -603,6 +718,12 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
   const days = ['DIMANCHE', 'LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI'];
   const total = stats.due + stats.new;
   const isOnline = useOnlineStatus();
+  const [packAvailable, setPackAvailable] = useState(countAvailable());
+
+  // Re-checker le pack au mount (au cas où il a été modifié sur un autre écran)
+  useEffect(() => {
+    setPackAvailable(countAvailable());
+  }, []);
 
   return (
     <div className="slide-up">
@@ -674,14 +795,25 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '0 0 10px' }}>
-        <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: 0 }}>EN LIGNE · IA</p>
+        <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: 0 }}>IA · ASSISTÉ</p>
         <span style={{
-          fontSize: 9, color: isOnline ? C.teal : C.amber, letterSpacing: 1,
-        }}>{isOnline ? '● connecté' : '○ hors-ligne'}</span>
+          fontSize: 9, color: isOnline ? C.teal : (packAvailable.total > 0 ? C.amber : C.textFaint), letterSpacing: 1,
+        }}>
+          {isOnline
+            ? '● connecté'
+            : (packAvailable.total > 0 ? `📦 ${packAvailable.total} en stock` : '○ hors-ligne')}
+        </span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 16, opacity: isOnline ? 1 : 0.55 }}>
-        <ModeCard color={C.amber} icon="✦" name="Phrase IA" sub="Génération QCM" onClick={() => onMode('smartsentence')} />
-        <ModeCard color={C.pink} icon="✧" name="Lecture" sub="Texte + questions" onClick={() => onMode('reading')} />
+      <div style={{
+        display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 16,
+        opacity: (isOnline || packAvailable.total > 0) ? 1 : 0.45,
+      }}>
+        <ModeCard color={C.amber} icon="✦" name="Phrase IA" sub={
+          !isOnline && packAvailable.sentences > 0 ? `${packAvailable.sentences} en stock` : 'Génération QCM'
+        } onClick={() => onMode('smartsentence')} />
+        <ModeCard color={C.pink} icon="✧" name="Lecture" sub={
+          !isOnline && packAvailable.texts > 0 ? `${packAvailable.texts} en stock` : 'Texte + questions'
+        } onClick={() => onMode('reading')} />
       </div>
 
       <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>OUTILS</p>
@@ -1239,7 +1371,7 @@ function Stat({ label, value, color }) {
 // ============================================================
 // PROFILE / SETTINGS
 // ============================================================
-function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding }) {
+function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding, onOpenPack }) {
   const interestOptions = [
     { id: 'hanzi', label: 'Hanzi 汉字', desc: 'Les caractères chinois', color: C.teal },
     { id: 'pinyin', label: 'Pinyin pīnyīn', desc: 'La transcription phonétique', color: C.amber },
@@ -1379,6 +1511,34 @@ function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding }) {
       })()}
 
       <div style={{ height: 1, background: C.border, margin: '24px 0' }} />
+
+      {/* Bouton Pack Offline — mis en évidence */}
+      <button onClick={onOpenPack} style={{
+        width: '100%',
+        background: `linear-gradient(135deg, rgba(45,212,191,0.15), rgba(168,85,247,0.1))`,
+        border: `0.5px solid ${C.teal}`,
+        borderLeft: `3px solid ${C.teal}`,
+        color: C.text, padding: 16, borderRadius: 0,
+        textAlign: 'left', marginBottom: 16,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <p style={{ fontSize: 10, color: C.teal, letterSpacing: 2, margin: '0 0 4px' }}>
+              📥 PACK OFFLINE
+            </p>
+            <p style={{ fontSize: 14, margin: '0 0 2px', fontWeight: 500 }}>Pré-charger des exos</p>
+            <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+              {(() => {
+                const c = countAvailable();
+                return c.total > 0
+                  ? `${c.total} exos prêts pour offline`
+                  : 'Pour étudier sans réseau';
+              })()}
+            </p>
+          </div>
+          <span style={{ color: C.teal, fontSize: 20 }}>›</span>
+        </div>
+      </button>
 
       <button onClick={onResetOnboarding} style={{
         width: '100%', background: 'transparent', border: `0.5px solid ${C.amber}`,
@@ -1883,16 +2043,37 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
     return Array.from(seen);
   }, [learnerState, levels.join(',')]);
 
+  const [fromPack, setFromPack] = useState(false);
+  const [packId, setPackId] = useState(null);
+
   const generateNew = async () => {
     setLoading(true);
     setError(null);
     setExercise(null);
     setSelectedAnswer(null);
     setFeedback(null);
+    setFromPack(false);
+    setPackId(null);
 
-    // Choisir un mot cible : priorité aux nouveaux du niveau le plus élevé
+    // Stratégie : online → API ; offline → pack
+    if (!isOnline) {
+      const fromStock = pickFromPack('sentences');
+      if (fromStock) {
+        setExercise(fromStock);
+        setCurrentTarget(fromStock.target_word || null);
+        setFromPack(true);
+        setPackId(fromStock.id);
+        setLoading(false);
+        return;
+      }
+      // Pas de pack et pas de réseau
+      setError('Hors-ligne et aucun exercice en stock. Reconnecte-toi ou télécharge un pack offline.');
+      setLoading(false);
+      return;
+    }
+
+    // Mode online : choisir un mot cible et appeler l'API
     const candidates = pool.filter(w => {
-      // Préférer ceux pas encore travaillés
       const notTouched = !['hanzi_to_sens', 'sens_to_hanzi'].some(f => {
         const s = learnerState[`${w.id}_${f}`];
         return s && s.reps > 0;
@@ -1902,7 +2083,6 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
     const target = (candidates.length > 0 ? candidates : pool)[Math.floor(Math.random() * (candidates.length > 0 ? candidates.length : pool.length))];
     setCurrentTarget(target);
 
-    // Détermine le niveau HSK le plus haut activé pour la requête
     const hskNum = levels.includes('hsk3') ? 3 : levels.includes('hsk2') ? 2 : 1;
 
     try {
@@ -1915,14 +2095,23 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
       });
       setExercise(result);
     } catch (e) {
-      setError(e.message || 'Erreur de génération');
+      // Si erreur réseau, fallback sur le pack si dispo
+      const fromStock = pickFromPack('sentences');
+      if (fromStock) {
+        setExercise(fromStock);
+        setCurrentTarget(fromStock.target_word || target);
+        setFromPack(true);
+        setPackId(fromStock.id);
+      } else {
+        setError(e.message || 'Erreur de génération');
+      }
     }
     setLoading(false);
   };
 
   // Charger un premier exercice à l'ouverture
   useEffect(() => {
-    if (isOnline && !exercise && !loading && !error) generateNew();
+    if (!exercise && !loading && !error) generateNew();
   }, []);
 
   const handleSelect = (idx) => {
@@ -1932,6 +2121,11 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
     setFeedback(correct ? 'correct' : 'wrong');
     setStats(s => ({ done: s.done + 1, correct: s.correct + (correct ? 1 : 0) }));
 
+    // Marquer l'exo du pack comme utilisé (mais conservé)
+    if (fromPack && packId) {
+      markUsed('sentences', packId);
+    }
+
     // Mettre à jour le learner_state pour le mot cible (facette hanzi_to_sens)
     if (currentTarget) {
       const key = `${currentTarget.id}_hanzi_to_sens`;
@@ -1940,34 +2134,6 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
       setLearnerState(prev => ({ ...prev, [key]: newState }));
     }
   };
-
-  // Mode offline : on bloque proprement
-  if (!isOnline) {
-    return (
-      <div className="slide-up" style={{ padding: '2rem 0' }}>
-        <button onClick={onBack} style={{
-          background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 24,
-        }}>← retour</button>
-
-        <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>PHRASE INTELLIGENTE</p>
-        <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 24px', color: C.text }}>Mode hors-ligne</p>
-
-        <div style={{
-          background: 'rgba(251,191,36,0.05)',
-          border: `0.5px solid ${C.amber}`,
-          borderLeft: `2px solid ${C.amber}`,
-          padding: 20, marginBottom: 24,
-        }}>
-          <p style={{ fontSize: 13, color: C.text, margin: '0 0 12px', lineHeight: 1.6 }}>
-            ⚠ Ce mode nécessite <strong>internet</strong> pour générer des phrases personnalisées.
-          </p>
-          <p style={{ fontSize: 12, color: C.textDim, margin: 0, lineHeight: 1.6 }}>
-            Active la connexion réseau et reviens. En attendant, les modes Flashcards / QCM / Pinyin restent disponibles.
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="slide-up">
@@ -2009,11 +2175,19 @@ function SmartSentenceScreen({ profile, learnerState, setLearnerState, onBack })
         <>
           {/* Tag du mot cible */}
           {currentTarget && (
-            <div style={{ textAlign: 'center', margin: '0 0 16px' }}>
+            <div style={{ textAlign: 'center', margin: '0 0 8px' }}>
               <span style={{
                 fontSize: 9, padding: '4px 10px', border: `0.5px solid ${C.purple}`,
                 color: C.purple, borderRadius: 12, letterSpacing: 1.5,
               }}>MOT CIBLE · {currentTarget.hanzi} · {currentTarget.pinyin}</span>
+            </div>
+          )}
+          {fromPack && (
+            <div style={{ textAlign: 'center', margin: '0 0 14px' }}>
+              <span style={{
+                fontSize: 9, padding: '3px 8px', color: C.amber,
+                letterSpacing: 1.5, fontStyle: 'italic',
+              }}>📦 depuis le pack offline</span>
             </div>
           )}
 
@@ -2120,12 +2294,33 @@ function ReadingScreen({ profile, learnerState, onBack }) {
     return Array.from(seen);
   }, [learnerState, levels.join(',')]);
 
+  const [fromPack, setFromPack] = useState(false);
+  const [packId, setPackId] = useState(null);
+
   const generateText = async () => {
     setLoading(true);
     setError(null);
     setContent(null);
     setAnswers({});
     setRevealed(false);
+    setFromPack(false);
+    setPackId(null);
+
+    // Stratégie : online → API ; offline → pack
+    if (!isOnline) {
+      const fromStock = pickFromPack('texts');
+      if (fromStock) {
+        setContent(fromStock);
+        setFromPack(true);
+        setPackId(fromStock.id);
+        markUsed('texts', fromStock.id);
+        setLoading(false);
+        return;
+      }
+      setError('Hors-ligne et aucun texte en stock. Reconnecte-toi ou télécharge un pack offline.');
+      setLoading(false);
+      return;
+    }
 
     const hskNum = levels.includes('hsk3') ? 3 : levels.includes('hsk2') ? 2 : 1;
 
@@ -2138,13 +2333,22 @@ function ReadingScreen({ profile, learnerState, onBack }) {
       });
       setContent(result);
     } catch (e) {
-      setError(e.message || 'Erreur de génération');
+      // Fallback pack en cas d'erreur réseau
+      const fromStock = pickFromPack('texts');
+      if (fromStock) {
+        setContent(fromStock);
+        setFromPack(true);
+        setPackId(fromStock.id);
+        markUsed('texts', fromStock.id);
+      } else {
+        setError(e.message || 'Erreur de génération');
+      }
     }
     setLoading(false);
   };
 
   useEffect(() => {
-    if (isOnline && !content && !loading && !error) generateText();
+    if (!content && !loading && !error) generateText();
   }, []);
 
   const handleAnswer = (qIdx, optIdx) => {
@@ -2152,32 +2356,17 @@ function ReadingScreen({ profile, learnerState, onBack }) {
     setAnswers(a => ({ ...a, [qIdx]: optIdx }));
   };
 
-  if (!isOnline) {
-    return (
-      <div className="slide-up" style={{ padding: '2rem 0' }}>
-        <button onClick={onBack} style={{
-          background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 24,
-        }}>← retour</button>
-        <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>LECTURE</p>
-        <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 24px', color: C.text }}>Mode hors-ligne</p>
-        <div style={{
-          background: 'rgba(251,191,36,0.05)', border: `0.5px solid ${C.amber}`,
-          borderLeft: `2px solid ${C.amber}`, padding: 20,
-        }}>
-          <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.6 }}>
-            ⚠ Ce mode nécessite <strong>internet</strong> pour générer des textes adaptés à ton niveau.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="slide-up">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <button onClick={onBack} style={{
           background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0,
         }}>← retour</button>
+        {fromPack && (
+          <span style={{ fontSize: 9, color: C.amber, letterSpacing: 1.5, fontStyle: 'italic' }}>
+            📦 du pack offline
+          </span>
+        )}
       </div>
 
       <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>LECTURE COMPRÉHENSION</p>
@@ -2323,6 +2512,441 @@ function ReadingScreen({ profile, learnerState, onBack }) {
             padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
             marginTop: 14,
           }}>NOUVEAU TEXTE →</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+// ============================================================
+// PACK DOWNLOAD SCREEN — pré-charger un stock d'exercices offline
+// ============================================================
+function PackDownloadScreen({ profile, learnerState, onBack }) {
+  const isOnline = useOnlineStatus();
+  const [sentenceCount, setSentenceCount] = useState(50);
+  const [textCount, setTextCount] = useState(20);
+  const [dialogueCount, setDialogueCount] = useState(10);
+  const [includeSentences, setIncludeSentences] = useState(true);
+  const [includeTexts, setIncludeTexts] = useState(true);
+  const [includeDialogues, setIncludeDialogues] = useState(false);
+
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState({ current: 0, total: 0, type: '' });
+  const [errors, setErrors] = useState([]);
+  const [completed, setCompleted] = useState(false);
+  const cancelRef = useRef(false);
+
+  // État courant du pack en stock
+  const [packStats, setPackStats] = useState(countTotal());
+  const [available, setAvailable] = useState(countAvailable());
+
+  const refreshStats = () => {
+    setPackStats(countTotal());
+    setAvailable(countAvailable());
+  };
+
+  useEffect(() => { refreshStats(); }, []);
+
+  const levels = profile.hskLevels || ['hsk1'];
+  const pool = HSK1_DATA.filter(w => w.tags.some(t => levels.includes(t)));
+  const hskNum = levels.includes('hsk3') ? 3 : levels.includes('hsk2') ? 2 : 1;
+
+  // Construire la liste des mots connus pour donner du contexte à Claude
+  const knownWords = useMemo(() => {
+    const seen = new Set();
+    for (const item of pool) {
+      const anyTouched = ['hanzi_to_sens', 'sens_to_hanzi', 'pinyin_to_sens', 'sens_to_pinyin', 'hanzi_to_pinyin', 'pinyin_to_hanzi']
+        .some(f => {
+          const state = learnerState[`${item.id}_${f}`];
+          return state && state.reps > 0;
+        });
+      if (anyTouched) seen.add(item.hanzi);
+    }
+    if (seen.size < 15) pool.slice(0, 30).forEach(w => seen.add(w.hanzi));
+    return Array.from(seen);
+  }, []);
+
+  const totalRequested =
+    (includeSentences ? sentenceCount : 0) +
+    (includeTexts ? textCount : 0) +
+    (includeDialogues ? dialogueCount : 0);
+
+  const startDownload = async () => {
+    if (!isOnline) {
+      setErrors(['Tu dois être connecté à internet pour télécharger.']);
+      return;
+    }
+    if (totalRequested === 0) {
+      setErrors(['Choisis au moins un type d\'exercice.']);
+      return;
+    }
+    setDownloading(true);
+    setErrors([]);
+    setCompleted(false);
+    cancelRef.current = false;
+
+    let done = 0;
+    const total = totalRequested;
+    setProgress({ current: 0, total, type: 'init' });
+
+    // ===== Phase 1 : phrases =====
+    if (includeSentences) {
+      for (let i = 0; i < sentenceCount; i++) {
+        if (cancelRef.current) break;
+        const target = pool[Math.floor(Math.random() * pool.length)];
+        try {
+          const result = await api.generateSentence({
+            known_words: knownWords.slice(0, 60),
+            target_word: { hanzi: target.hanzi, pinyin: target.pinyin, fr: target.fr },
+            hsk_level: hskNum,
+            format: 'qcm',
+            answer_in: 'fr',
+          });
+          addToPack('sentences', { ...result, target_word: target });
+          done++;
+          setProgress({ current: done, total, type: 'sentences' });
+        } catch (e) {
+          setErrors(prev => [...prev, `Phrase ${i + 1}: ${e.message.slice(0, 80)}`]);
+        }
+        // Petit délai pour éviter rate-limiting
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+
+    // ===== Phase 2 : textes =====
+    if (includeTexts && !cancelRef.current) {
+      for (let i = 0; i < textCount; i++) {
+        if (cancelRef.current) break;
+        try {
+          const result = await api.generateText({
+            known_words: knownWords.slice(0, 80),
+            hsk_level: hskNum,
+            length: 'short',
+            question_count: 2,
+          });
+          addToPack('texts', result);
+          done++;
+          setProgress({ current: done, total, type: 'texts' });
+        } catch (e) {
+          setErrors(prev => [...prev, `Texte ${i + 1}: ${e.message.slice(0, 80)}`]);
+        }
+        await new Promise(r => setTimeout(r, 250));
+      }
+    }
+
+    // ===== Phase 3 : dialogues (= phrases d'amorce conversationnelles) =====
+    if (includeDialogues && !cancelRef.current) {
+      for (let i = 0; i < dialogueCount; i++) {
+        if (cancelRef.current) break;
+        // On utilise generate-sentence avec un format conversationnel
+        const target = pool[Math.floor(Math.random() * pool.length)];
+        try {
+          const result = await api.generateSentence({
+            known_words: knownWords.slice(0, 60),
+            target_word: { hanzi: target.hanzi, pinyin: target.pinyin, fr: target.fr },
+            hsk_level: hskNum,
+            format: 'translation', // demande à traduire — plus actif
+            answer_in: 'fr',
+          });
+          addToPack('dialogues', { ...result, target_word: target });
+          done++;
+          setProgress({ current: done, total, type: 'dialogues' });
+        } catch (e) {
+          setErrors(prev => [...prev, `Dialogue ${i + 1}: ${e.message.slice(0, 80)}`]);
+        }
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+
+    setDownloading(false);
+    setCompleted(!cancelRef.current);
+    refreshStats();
+  };
+
+  const handleCancel = () => {
+    cancelRef.current = true;
+  };
+
+  const handleClear = () => {
+    if (confirm('Effacer TOUT le pack offline ? Tu pourras le re-télécharger plus tard.')) {
+      clearPack();
+      refreshStats();
+    }
+  };
+
+  const eta = downloading
+    ? Math.round(((progress.total - progress.current) * 2.5) / 60)
+    : 0;
+
+  return (
+    <div className="slide-up">
+      <button onClick={onBack} disabled={downloading} style={{
+        background: 'transparent', border: 'none', color: downloading ? C.textFaint : C.teal,
+        fontSize: 13, padding: 0, marginBottom: 16,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>PACK OFFLINE</p>
+      <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+        Pré-charger des exos
+      </p>
+      <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 24px', lineHeight: 1.5 }}>
+        Génère un stock d'exercices que tu pourras utiliser hors-ligne (avion, métro, etc.).
+      </p>
+
+      {/* État du pack actuel */}
+      <div style={{
+        background: C.bgCard, border: `0.5px solid ${C.border}`,
+        borderLeft: `2px solid ${available.total > 0 ? C.teal : C.textFaint}`,
+        padding: 14, marginBottom: 24,
+      }}>
+        <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 1, margin: '0 0 8px' }}>STOCK ACTUEL</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <span style={{ fontSize: 24, color: C.text, fontWeight: 500 }}>{available.total}</span>
+          <span style={{ fontSize: 11, color: C.textDim }}>exos dispo</span>
+        </div>
+        {available.total > 0 && (
+          <p style={{ fontSize: 10, color: C.textDim, margin: '6px 0 0' }}>
+            {available.sentences > 0 && `${available.sentences} phrases · `}
+            {available.texts > 0 && `${available.texts} textes · `}
+            {available.dialogues > 0 && `${available.dialogues} dialogues`}
+          </p>
+        )}
+        {(packStats.sentences + packStats.texts + packStats.dialogues) > available.total && (
+          <p style={{ fontSize: 10, color: C.textFaint, margin: '4px 0 0', fontStyle: 'italic' }}>
+            ({(packStats.sentences + packStats.texts + packStats.dialogues) - available.total} déjà utilisés, gardés en archive)
+          </p>
+        )}
+      </div>
+
+      {/* Pendant le téléchargement */}
+      {downloading && (
+        <div style={{
+          background: 'linear-gradient(135deg, rgba(45,212,191,0.06), rgba(168,85,247,0.04))',
+          border: `0.5px solid ${C.teal}`,
+          borderRadius: 12, padding: 18, marginBottom: 20,
+        }}>
+          <p style={{ fontSize: 10, color: C.teal, letterSpacing: 2, margin: '0 0 10px' }}>
+            TÉLÉCHARGEMENT EN COURS · {progress.type.toUpperCase()}
+          </p>
+          <p style={{ fontSize: 26, color: C.text, margin: '0 0 12px', fontWeight: 500 }}>
+            {progress.current} / {progress.total}
+          </p>
+          <div style={{ height: 4, background: C.border, borderRadius: 2, overflow: 'hidden', marginBottom: 12 }}>
+            <div style={{
+              width: `${(progress.current / progress.total) * 100}%`,
+              height: '100%',
+              background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+              transition: 'width 0.3s',
+            }} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.textDim, marginBottom: 14 }}>
+            <span>{Math.round((progress.current / progress.total) * 100)}%</span>
+            {eta > 0 && <span>~{eta} min restantes</span>}
+          </div>
+          <button onClick={handleCancel} style={{
+            width: '100%', background: 'transparent', border: `0.5px solid ${C.amber}`,
+            color: C.amber, padding: 10, borderRadius: 8, fontSize: 12, letterSpacing: 1,
+          }}>⏸ ANNULER</button>
+        </div>
+      )}
+
+      {/* Message de fin */}
+      {completed && !downloading && (
+        <div style={{
+          background: 'rgba(45,212,191,0.08)', border: `0.5px solid ${C.teal}`,
+          padding: 14, marginBottom: 20, borderRadius: 8,
+        }}>
+          <p style={{ fontSize: 13, color: C.teal, margin: '0 0 4px', fontWeight: 500 }}>
+            ✓ Pack téléchargé
+          </p>
+          <p style={{ fontSize: 12, color: C.text, margin: 0, lineHeight: 1.5 }}>
+            {progress.current} exercices ajoutés. Tu peux les utiliser maintenant même sans réseau.
+          </p>
+        </div>
+      )}
+
+      {/* Erreurs éventuelles */}
+      {errors.length > 0 && !downloading && (
+        <div style={{
+          background: 'rgba(251,191,36,0.06)', border: `0.5px solid ${C.amber}`,
+          borderLeft: `2px solid ${C.amber}`, padding: 12, marginBottom: 16,
+        }}>
+          <p style={{ fontSize: 11, color: C.amber, letterSpacing: 1, margin: '0 0 6px' }}>
+            {errors.length} erreur{errors.length > 1 ? 's' : ''}
+          </p>
+          {errors.slice(0, 3).map((e, i) => (
+            <p key={i} style={{ fontSize: 11, color: C.textDim, margin: '4px 0', lineHeight: 1.4 }}>{e}</p>
+          ))}
+          {errors.length > 3 && (
+            <p style={{ fontSize: 11, color: C.textFaint, margin: '4px 0 0', fontStyle: 'italic' }}>
+              + {errors.length - 3} autres
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Form de configuration */}
+      {!downloading && (
+        <>
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 12px' }}>
+            CONFIGURATION
+          </p>
+
+          {/* Phrases */}
+          <div style={{
+            background: C.bgCard, border: `0.5px solid ${includeSentences ? C.teal : C.border}`,
+            borderLeft: `2px solid ${includeSentences ? C.teal : C.border}`,
+            padding: 14, marginBottom: 8,
+          }}>
+            <button onClick={() => setIncludeSentences(!includeSentences)} style={{
+              background: 'transparent', border: 'none', color: C.text, padding: 0,
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
+              marginBottom: includeSentences ? 12 : 0,
+            }}>
+              <div style={{ textAlign: 'left' }}>
+                <p style={{ fontSize: 14, margin: '0 0 2px', fontWeight: 500 }}>Phrases IA</p>
+                <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+                  Phrase + QCM traduction
+                </p>
+              </div>
+              <span style={{
+                width: 18, height: 18, borderRadius: 4,
+                border: `1px solid ${includeSentences ? C.teal : C.textFaint}`,
+                background: includeSentences ? C.teal : 'transparent',
+                color: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 12, fontWeight: 700,
+              }}>{includeSentences ? '✓' : ''}</span>
+            </button>
+            {includeSentences && (
+              <>
+                <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 1, margin: '0 0 6px' }}>
+                  QUANTITÉ : <span style={{ color: C.teal, fontWeight: 600 }}>{sentenceCount}</span>
+                </p>
+                <input type="range" min="10" max="200" step="10" value={sentenceCount}
+                  onChange={e => setSentenceCount(parseInt(e.target.value))}
+                  style={{ width: '100%', accentColor: C.teal }}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Textes */}
+          <div style={{
+            background: C.bgCard, border: `0.5px solid ${includeTexts ? C.pink : C.border}`,
+            borderLeft: `2px solid ${includeTexts ? C.pink : C.border}`,
+            padding: 14, marginBottom: 8,
+          }}>
+            <button onClick={() => setIncludeTexts(!includeTexts)} style={{
+              background: 'transparent', border: 'none', color: C.text, padding: 0,
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
+              marginBottom: includeTexts ? 12 : 0,
+            }}>
+              <div style={{ textAlign: 'left' }}>
+                <p style={{ fontSize: 14, margin: '0 0 2px', fontWeight: 500 }}>Textes de lecture</p>
+                <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+                  Texte + 2 questions de compréhension
+                </p>
+              </div>
+              <span style={{
+                width: 18, height: 18, borderRadius: 4,
+                border: `1px solid ${includeTexts ? C.pink : C.textFaint}`,
+                background: includeTexts ? C.pink : 'transparent',
+                color: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 12, fontWeight: 700,
+              }}>{includeTexts ? '✓' : ''}</span>
+            </button>
+            {includeTexts && (
+              <>
+                <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 1, margin: '0 0 6px' }}>
+                  QUANTITÉ : <span style={{ color: C.pink, fontWeight: 600 }}>{textCount}</span>
+                </p>
+                <input type="range" min="5" max="100" step="5" value={textCount}
+                  onChange={e => setTextCount(parseInt(e.target.value))}
+                  style={{ width: '100%', accentColor: C.pink }}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Dialogues */}
+          <div style={{
+            background: C.bgCard, border: `0.5px solid ${includeDialogues ? C.purple : C.border}`,
+            borderLeft: `2px solid ${includeDialogues ? C.purple : C.border}`,
+            padding: 14, marginBottom: 16,
+          }}>
+            <button onClick={() => setIncludeDialogues(!includeDialogues)} style={{
+              background: 'transparent', border: 'none', color: C.text, padding: 0,
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%',
+              marginBottom: includeDialogues ? 12 : 0,
+            }}>
+              <div style={{ textAlign: 'left' }}>
+                <p style={{ fontSize: 14, margin: '0 0 2px', fontWeight: 500 }}>Dialogues</p>
+                <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+                  Phrases conversationnelles à traduire
+                </p>
+              </div>
+              <span style={{
+                width: 18, height: 18, borderRadius: 4,
+                border: `1px solid ${includeDialogues ? C.purple : C.textFaint}`,
+                background: includeDialogues ? C.purple : 'transparent',
+                color: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 12, fontWeight: 700,
+              }}>{includeDialogues ? '✓' : ''}</span>
+            </button>
+            {includeDialogues && (
+              <>
+                <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 1, margin: '0 0 6px' }}>
+                  QUANTITÉ : <span style={{ color: C.purple, fontWeight: 600 }}>{dialogueCount}</span>
+                </p>
+                <input type="range" min="5" max="50" step="5" value={dialogueCount}
+                  onChange={e => setDialogueCount(parseInt(e.target.value))}
+                  style={{ width: '100%', accentColor: C.purple }}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Récap + bouton lancer */}
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(45,212,191,0.05), rgba(168,85,247,0.03))',
+            border: `0.5px solid ${C.borderAccent}`,
+            padding: 14, marginBottom: 16, borderRadius: 8,
+          }}>
+            <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 1, margin: '0 0 8px' }}>RÉCAP</p>
+            <p style={{ fontSize: 14, color: C.text, margin: '0 0 4px' }}>
+              {totalRequested} exercices à générer
+            </p>
+            <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+              ~{Math.round(totalRequested * 2.5 / 60)} min · ~${(totalRequested * 0.003).toFixed(2)} d'API
+            </p>
+          </div>
+
+          {!isOnline && (
+            <p style={{ fontSize: 11, color: C.amber, textAlign: 'center', margin: '0 0 12px' }}>
+              ⚠ Tu dois être connecté à internet pour télécharger
+            </p>
+          )}
+
+          <button
+            onClick={startDownload}
+            disabled={!isOnline || totalRequested === 0}
+            style={{
+              width: '100%',
+              background: (isOnline && totalRequested > 0) ? C.teal : C.border,
+              color: (isOnline && totalRequested > 0) ? C.bg : C.textDim,
+              border: 'none', padding: 14, borderRadius: 8,
+              fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+              marginBottom: 12,
+            }}
+          >📥 LANCER LE TÉLÉCHARGEMENT</button>
+
+          {(packStats.sentences + packStats.texts + packStats.dialogues) > 0 && (
+            <button onClick={handleClear} style={{
+              width: '100%', background: 'transparent', border: `0.5px solid ${C.red}`,
+              color: C.red, padding: 11, borderRadius: 8, fontSize: 11, letterSpacing: 1,
+            }}>🗑 EFFACER LE PACK ({packStats.sentences + packStats.texts + packStats.dialogues} exos)</button>
+          )}
         </>
       )}
     </div>
