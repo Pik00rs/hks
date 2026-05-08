@@ -1,0 +1,1605 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0e1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HSK" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>HSK Trainer</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0a0e1a;
+      color: #e8ecf5;
+      font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+    #root {
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0a0e1a;
+      color: #6b7a99;
+      font-size: 14px;
+      letter-spacing: 2px;
+      z-index: 999;
+    }
+    #loading .hanzi {
+      font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+      font-size: 64px;
+      color: #2dd4bf;
+      margin-bottom: 16px;
+      font-weight: 300;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="hanzi">学</div>
+    <div>HSK · CHARGEMENT</div>
+  </div>
+  <div id="root"></div>
+
+  <!-- React + Babel via CDN (mis en cache par le service worker à la 1ère visite) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Code de l'app, transpilé à la volée par Babel -->
+  <script type="text/babel" data-presets="react" data-type="module">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+
+// ============================================================
+// DATASET HSK1 — échantillon de démarrage (50 mots)
+// ============================================================
+const HSK1_DATA = [
+  { id: 1, hanzi: '我', pinyin: 'wǒ', fr: 'je, moi', tags: ['hsk1', 'pronom'] },
+  { id: 2, hanzi: '你', pinyin: 'nǐ', fr: 'tu, toi', tags: ['hsk1', 'pronom'] },
+  { id: 3, hanzi: '他', pinyin: 'tā', fr: 'il, lui', tags: ['hsk1', 'pronom'] },
+  { id: 4, hanzi: '她', pinyin: 'tā', fr: 'elle', tags: ['hsk1', 'pronom'] },
+  { id: 5, hanzi: '们', pinyin: 'men', fr: 'suffixe pluriel', tags: ['hsk1', 'particule'] },
+  { id: 6, hanzi: '是', pinyin: 'shì', fr: 'être', tags: ['hsk1', 'verbe'] },
+  { id: 7, hanzi: '不', pinyin: 'bù', fr: 'ne...pas', tags: ['hsk1', 'adverbe'] },
+  { id: 8, hanzi: '有', pinyin: 'yǒu', fr: 'avoir', tags: ['hsk1', 'verbe'] },
+  { id: 9, hanzi: '没', pinyin: 'méi', fr: 'ne pas avoir', tags: ['hsk1', 'adverbe'] },
+  { id: 10, hanzi: '好', pinyin: 'hǎo', fr: 'bon, bien', tags: ['hsk1', 'adjectif'] },
+  { id: 11, hanzi: '吗', pinyin: 'ma', fr: 'particule interrogative', tags: ['hsk1', 'particule'] },
+  { id: 12, hanzi: '什么', pinyin: 'shén me', fr: 'quoi, que', tags: ['hsk1', 'pronom'] },
+  { id: 13, hanzi: '谁', pinyin: 'shéi', fr: 'qui', tags: ['hsk1', 'pronom'] },
+  { id: 14, hanzi: '哪', pinyin: 'nǎ', fr: 'lequel, où', tags: ['hsk1', 'pronom'] },
+  { id: 15, hanzi: '这', pinyin: 'zhè', fr: 'ceci, ce', tags: ['hsk1', 'pronom'] },
+  { id: 16, hanzi: '那', pinyin: 'nà', fr: 'cela, ça', tags: ['hsk1', 'pronom'] },
+  { id: 17, hanzi: '人', pinyin: 'rén', fr: 'personne', tags: ['hsk1', 'nom'] },
+  { id: 18, hanzi: '中国', pinyin: 'Zhōng guó', fr: 'Chine', tags: ['hsk1', 'nom', 'lieu'] },
+  { id: 19, hanzi: '学生', pinyin: 'xué shēng', fr: 'élève, étudiant', tags: ['hsk1', 'nom'] },
+  { id: 20, hanzi: '老师', pinyin: 'lǎo shī', fr: 'professeur', tags: ['hsk1', 'nom'] },
+  { id: 21, hanzi: '朋友', pinyin: 'péng yǒu', fr: 'ami', tags: ['hsk1', 'nom'] },
+  { id: 22, hanzi: '爸爸', pinyin: 'bà ba', fr: 'papa', tags: ['hsk1', 'nom', 'famille'] },
+  { id: 23, hanzi: '妈妈', pinyin: 'mā ma', fr: 'maman', tags: ['hsk1', 'nom', 'famille'] },
+  { id: 24, hanzi: '叫', pinyin: 'jiào', fr: 's\'appeler', tags: ['hsk1', 'verbe'] },
+  { id: 25, hanzi: '看', pinyin: 'kàn', fr: 'regarder, voir', tags: ['hsk1', 'verbe'] },
+  { id: 26, hanzi: '听', pinyin: 'tīng', fr: 'écouter', tags: ['hsk1', 'verbe'] },
+  { id: 27, hanzi: '说', pinyin: 'shuō', fr: 'parler, dire', tags: ['hsk1', 'verbe'] },
+  { id: 28, hanzi: '吃', pinyin: 'chī', fr: 'manger', tags: ['hsk1', 'verbe'] },
+  { id: 29, hanzi: '喝', pinyin: 'hē', fr: 'boire', tags: ['hsk1', 'verbe'] },
+  { id: 30, hanzi: '去', pinyin: 'qù', fr: 'aller', tags: ['hsk1', 'verbe'] },
+  { id: 31, hanzi: '来', pinyin: 'lái', fr: 'venir', tags: ['hsk1', 'verbe'] },
+  { id: 32, hanzi: '在', pinyin: 'zài', fr: 'être à, être en train de', tags: ['hsk1', 'verbe'] },
+  { id: 33, hanzi: '爱', pinyin: 'ài', fr: 'aimer', tags: ['hsk1', 'verbe'] },
+  { id: 34, hanzi: '想', pinyin: 'xiǎng', fr: 'penser, vouloir', tags: ['hsk1', 'verbe'] },
+  { id: 35, hanzi: '会', pinyin: 'huì', fr: 'savoir, pouvoir', tags: ['hsk1', 'verbe'] },
+  { id: 36, hanzi: '能', pinyin: 'néng', fr: 'pouvoir, être capable', tags: ['hsk1', 'verbe'] },
+  { id: 37, hanzi: '一', pinyin: 'yī', fr: 'un, 1', tags: ['hsk1', 'nombre'] },
+  { id: 38, hanzi: '二', pinyin: 'èr', fr: 'deux, 2', tags: ['hsk1', 'nombre'] },
+  { id: 39, hanzi: '三', pinyin: 'sān', fr: 'trois, 3', tags: ['hsk1', 'nombre'] },
+  { id: 40, hanzi: '今天', pinyin: 'jīn tiān', fr: 'aujourd\'hui', tags: ['hsk1', 'temps'] },
+  { id: 41, hanzi: '明天', pinyin: 'míng tiān', fr: 'demain', tags: ['hsk1', 'temps'] },
+  { id: 42, hanzi: '昨天', pinyin: 'zuó tiān', fr: 'hier', tags: ['hsk1', 'temps'] },
+  { id: 43, hanzi: '现在', pinyin: 'xiàn zài', fr: 'maintenant', tags: ['hsk1', 'temps'] },
+  { id: 44, hanzi: '大', pinyin: 'dà', fr: 'grand', tags: ['hsk1', 'adjectif'] },
+  { id: 45, hanzi: '小', pinyin: 'xiǎo', fr: 'petit', tags: ['hsk1', 'adjectif'] },
+  { id: 46, hanzi: '多', pinyin: 'duō', fr: 'beaucoup', tags: ['hsk1', 'adjectif'] },
+  { id: 47, hanzi: '少', pinyin: 'shǎo', fr: 'peu', tags: ['hsk1', 'adjectif'] },
+  { id: 48, hanzi: '冷', pinyin: 'lěng', fr: 'froid', tags: ['hsk1', 'adjectif'] },
+  { id: 49, hanzi: '热', pinyin: 'rè', fr: 'chaud', tags: ['hsk1', 'adjectif'] },
+  { id: 50, hanzi: '家', pinyin: 'jiā', fr: 'maison, famille', tags: ['hsk1', 'nom'] },
+];
+
+const INTERESTS = ['hanzi', 'pinyin', 'sens'];
+
+// Dérive les facettes (types d'exercices) à partir des intérêts cochés.
+// Une facette = "vois X, donne Y" — donc il faut au moins 2 intérêts pour qu'un exercice existe.
+// Chaque facette n'utilise QUE les intérêts cochés (rien ne fuite).
+function deriveFacets(interests) {
+  const has = (x) => interests.includes(x);
+  const facets = [];
+  // Hanzi <-> Sens
+  if (has('hanzi') && has('sens')) {
+    facets.push('hanzi_to_sens'); // vois 爱, choisis "aimer"
+    facets.push('sens_to_hanzi'); // vois "aimer", rappelle 爱
+  }
+  // Pinyin <-> Sens
+  if (has('pinyin') && has('sens')) {
+    facets.push('pinyin_to_sens'); // vois "ài", choisis "aimer"
+    facets.push('sens_to_pinyin'); // vois "aimer", tape "ai"
+  }
+  // Hanzi <-> Pinyin
+  if (has('hanzi') && has('pinyin')) {
+    facets.push('hanzi_to_pinyin'); // vois 爱, tape "ai"
+    facets.push('pinyin_to_hanzi'); // vois "ài", choisis 爱 (QCM hanzi)
+  }
+  return facets;
+}
+
+// Legacy — gardé pour compat des stats globales
+const FACETS = ['hanzi_to_sens', 'sens_to_hanzi', 'pinyin_to_sens', 'sens_to_pinyin', 'hanzi_to_pinyin', 'pinyin_to_hanzi'];
+
+// ============================================================
+// FSRS — algo de répétition espacée simplifié mais fonctionnel
+// ============================================================
+const FSRS_PARAMS = {
+  requestRetention: 0.9,
+  maximumInterval: 365,
+  w: [0.4, 0.6, 2.4, 5.8, 4.93, 0.94, 0.86, 0.01, 1.49, 0.14, 0.94, 2.18, 0.05, 0.34, 1.26, 0.29, 2.61],
+};
+
+function initialState() {
+  return {
+    stability: 0,
+    difficulty: 0,
+    lastReview: null,
+    nextReview: Date.now(),
+    reps: 0,
+    lapses: 0,
+    state: 'new',
+  };
+}
+
+function fsrsUpdate(card, rating) {
+  const now = Date.now();
+  const w = FSRS_PARAMS.w;
+  let { stability, difficulty, reps, lapses, state } = card;
+
+  if (state === 'new') {
+    stability = w[rating - 1];
+    difficulty = Math.max(1, Math.min(10, w[4] - (rating - 3) * w[5]));
+    state = rating === 1 ? 'learning' : 'review';
+  } else {
+    const elapsed = card.lastReview ? (now - card.lastReview) / (1000 * 60 * 60 * 24) : 1;
+    const retrievability = Math.exp(-elapsed / Math.max(stability, 0.1));
+    difficulty = Math.max(1, Math.min(10, difficulty - w[6] * (rating - 3)));
+    if (rating === 1) {
+      stability = w[11] * Math.pow(difficulty, -w[12]) * (Math.pow(stability + 1, w[13]) - 1) * Math.exp(w[14] * (1 - retrievability));
+      lapses += 1;
+      state = 'relearning';
+    } else {
+      const hardPenalty = rating === 2 ? w[15] : 1;
+      const easyBonus = rating === 4 ? w[16] : 1;
+      stability = stability * (1 + Math.exp(w[8]) * (11 - difficulty) * Math.pow(stability, -w[9]) * (Math.exp((1 - retrievability) * w[10]) - 1) * hardPenalty * easyBonus);
+      state = 'review';
+    }
+  }
+
+  stability = Math.max(0.1, Math.min(stability, FSRS_PARAMS.maximumInterval));
+  const intervalDays = Math.max(1, Math.round(stability * Math.log(FSRS_PARAMS.requestRetention) / Math.log(0.9)));
+  const nextReview = now + intervalDays * 24 * 60 * 60 * 1000;
+
+  return {
+    stability,
+    difficulty,
+    lastReview: now,
+    nextReview,
+    reps: reps + 1,
+    lapses,
+    state,
+  };
+}
+
+function intervalLabel(days) {
+  if (days < 1) return '<1j';
+  if (days < 30) return `${Math.round(days)}j`;
+  if (days < 365) return `${Math.round(days / 30)}mo`;
+  return `${(days / 365).toFixed(1)}an`;
+}
+
+function predictedInterval(card, rating) {
+  const updated = fsrsUpdate(card, rating);
+  return (updated.nextReview - Date.now()) / (1000 * 60 * 60 * 24);
+}
+
+// ============================================================
+// PERSISTANCE via localStorage
+// ============================================================
+async function saveState(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    console.warn('save failed', e);
+  }
+}
+
+async function loadState(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================
+// CLAUDE API helper — pour le mode dialogue
+// ============================================================
+async function callClaude(systemPrompt, userMessages) {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 1000,
+      system: systemPrompt,
+      messages: userMessages,
+    }),
+  });
+  const data = await response.json();
+  return data.content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+}
+
+// ============================================================
+// PALETTE
+// ============================================================
+const C = {
+  bg: '#0a0e1a',
+  bgCard: '#111827',
+  bgElevated: '#0d1420',
+  border: '#1f2937',
+  borderAccent: '#1f3a4d',
+  text: '#e8ecf5',
+  textDim: '#6b7a99',
+  textFaint: '#475569',
+  teal: '#2dd4bf',
+  purple: '#a855f7',
+  pink: '#f472b6',
+  amber: '#fbbf24',
+  red: '#ef4444',
+};
+
+// ============================================================
+// UTILITIES
+// ============================================================
+function pickDistractors(correct, allItems, n = 3) {
+  const pool = allItems.filter(i => i.id !== correct.id);
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, n);
+}
+
+function buildSessionQueue(learnerState, profile, allItems) {
+  const now = Date.now();
+  const due = [];
+  const newCards = [];
+  const facets = deriveFacets(profile.interests);
+
+  if (facets.length === 0) return [];
+
+  for (const item of allItems) {
+    for (const facet of facets) {
+      const key = `${item.id}_${facet}`;
+      const state = learnerState[key] || initialState();
+      if (state.state === 'new') {
+        newCards.push({ item, facet, state });
+      } else if (state.nextReview <= now) {
+        due.push({ item, facet, state });
+      }
+    }
+  }
+
+  due.sort((a, b) => a.state.nextReview - b.state.nextReview);
+  newCards.sort(() => Math.random() - 0.5);
+
+  const targetSize = profile.sessionSize;
+  const newCount = Math.min(newCards.length, Math.round(targetSize * profile.newRatio));
+  const reviewCount = Math.min(due.length, targetSize - newCount);
+
+  const queue = [...due.slice(0, reviewCount), ...newCards.slice(0, newCount)];
+  return queue.sort(() => Math.random() - 0.5);
+}
+
+// ============================================================
+// MAIN APP
+// ============================================================
+function HSKApp() {
+  const [screen, setScreen] = useState('home');
+  const [learnerState, setLearnerState] = useState({});
+  const [profile, setProfile] = useState({
+    name: 'Matin transport',
+    interests: ['hanzi', 'pinyin', 'sens'],
+    sessionSize: 15,
+    newRatio: 0.3,
+  });
+  const [streak, setStreak] = useState(0);
+  const [lastSessionDate, setLastSessionDate] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [onboarded, setOnboarded] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const saved = await loadState('hsk_learner_state');
+      const savedProfile = await loadState('hsk_profile');
+      const savedStreak = await loadState('hsk_streak');
+      const savedDate = await loadState('hsk_last_session');
+      const savedOnboarded = await loadState('hsk_onboarded');
+      if (saved) setLearnerState(saved);
+      if (savedProfile) {
+        // Rétrocompat : si l'ancien profil avait `facets` au lieu de `interests`, on migre
+        if (!savedProfile.interests) {
+          savedProfile.interests = ['hanzi', 'pinyin', 'sens'];
+          delete savedProfile.facets;
+        }
+        setProfile(savedProfile);
+      }
+      if (savedStreak !== null) setStreak(savedStreak || 0);
+      if (savedDate) setLastSessionDate(savedDate);
+      if (savedOnboarded) setOnboarded(true);
+      else setScreen('onboarding');
+      setLoaded(true);
+    })();
+  }, []);
+
+  useEffect(() => { if (loaded && onboarded) saveState('hsk_onboarded', true); }, [onboarded, loaded]);
+
+  useEffect(() => { if (loaded) saveState('hsk_learner_state', learnerState); }, [learnerState, loaded]);
+  useEffect(() => { if (loaded) saveState('hsk_profile', profile); }, [profile, loaded]);
+  useEffect(() => { if (loaded) saveState('hsk_streak', streak); }, [streak, loaded]);
+  useEffect(() => { if (loaded) saveState('hsk_last_session', lastSessionDate); }, [lastSessionDate, loaded]);
+
+  const stats = useMemo(() => {
+    const now = Date.now();
+    const facets = deriveFacets(profile.interests);
+    let due = 0, newCount = 0, learned = 0, total = HSK1_DATA.length * Math.max(facets.length, 1);
+    if (facets.length === 0) return { due: 0, new: 0, learned: 0, total: 0 };
+    for (const item of HSK1_DATA) {
+      for (const facet of facets) {
+        const key = `${item.id}_${facet}`;
+        const state = learnerState[key] || initialState();
+        if (state.state === 'new') newCount++;
+        else if (state.nextReview <= now) due++;
+        if (state.reps >= 2 && state.state !== 'new') learned++;
+      }
+    }
+    return { due, new: newCount, learned, total };
+  }, [learnerState, profile.interests]);
+
+  const handleSessionComplete = () => {
+    const today = new Date().toDateString();
+    if (lastSessionDate !== today) {
+      const yesterday = new Date(Date.now() - 86400000).toDateString();
+      setStreak(lastSessionDate === yesterday ? streak + 1 : 1);
+      setLastSessionDate(today);
+    }
+    setScreen('home');
+  };
+
+  if (!loaded) {
+    return <div style={{ background: C.bg, color: C.text, height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui' }}>chargement...</div>;
+  }
+
+  return (
+    <div style={{
+      background: C.bg,
+      color: C.text,
+      minHeight: '100vh',
+      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
+      paddingBottom: '2rem',
+    }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+        button { font-family: inherit; cursor: pointer; transition: all 0.15s ease; }
+        button:hover { transform: translateY(-1px); }
+        button:active { transform: translateY(0); }
+        .hanzi { font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-weight: 400; }
+        .glow-teal { box-shadow: 0 0 20px rgba(45,212,191,0.15); }
+        .glow-purple { box-shadow: 0 0 20px rgba(168,85,247,0.15); }
+        @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+        .pulse { animation: pulse-soft 2s ease-in-out infinite; }
+        @keyframes slide-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .slide-up { animation: slide-up 0.3s ease-out; }
+        input, textarea { font-family: inherit; }
+      `}</style>
+
+      <div style={{ maxWidth: 480, margin: '0 auto', padding: '1.5rem 1rem' }}>
+        {screen === 'onboarding' && (
+          <OnboardingScreen
+            initialProfile={profile}
+            onComplete={(newProfile) => {
+              setProfile(newProfile);
+              setOnboarded(true);
+              setScreen('home');
+            }}
+          />
+        )}
+        {screen === 'home' && (
+          <HomeScreen
+            stats={stats}
+            profile={profile}
+            streak={streak}
+            onStartSession={() => setScreen('session')}
+            onProfile={() => setScreen('profile')}
+            onMode={(m) => setScreen(m)}
+            onStats={() => setScreen('stats')}
+          />
+        )}
+        {screen === 'session' && (
+          <SessionScreen
+            profile={profile}
+            learnerState={learnerState}
+            setLearnerState={setLearnerState}
+            onComplete={handleSessionComplete}
+            onQuit={() => setScreen('home')}
+          />
+        )}
+        {screen === 'profile' && (
+          <ProfileScreen
+            profile={profile}
+            setProfile={setProfile}
+            onBack={() => setScreen('home')}
+            onResetOnboarding={() => {
+              setOnboarded(false);
+              saveState('hsk_onboarded', false);
+              setScreen('onboarding');
+            }}
+          />
+        )}
+        {screen === 'stats' && (
+          <StatsScreen
+            learnerState={learnerState}
+            profile={profile}
+            onBack={() => setScreen('home')}
+          />
+        )}
+        {screen === 'dialogue' && (
+          <DialogueScreen
+            learnerState={learnerState}
+            onBack={() => setScreen('home')}
+          />
+        )}
+        {screen === 'flashcards' && (
+          <SessionScreen
+            profile={{ ...profile, interests: profile.interests, _modeOverride: 'hanzi_to_sens' }}
+            learnerState={learnerState}
+            setLearnerState={setLearnerState}
+            onComplete={handleSessionComplete}
+            onQuit={() => setScreen('home')}
+            mode="flashcards"
+          />
+        )}
+        {screen === 'qcm' && (
+          <SessionScreen
+            profile={profile}
+            learnerState={learnerState}
+            setLearnerState={setLearnerState}
+            onComplete={handleSessionComplete}
+            onQuit={() => setScreen('home')}
+            mode="qcm"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// HOME SCREEN
+// ============================================================
+function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode, onStats }) {
+  const today = new Date();
+  const days = ['DIMANCHE', 'LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI'];
+  const total = stats.due + stats.new;
+
+  return (
+    <div className="slide-up">
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 28 }}>
+        <div>
+          <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 4px', letterSpacing: 2 }}>
+            <span className="hanzi" style={{ color: C.teal }}>你好</span> · {days[today.getDay()]}
+          </p>
+          <p style={{ fontSize: 20, fontWeight: 500, margin: 0, color: C.text }}>Session du jour</p>
+        </div>
+        <button onClick={onProfile} style={{
+          width: 40, height: 40, borderRadius: '50%', border: `0.5px solid ${C.teal}`,
+          background: 'transparent', color: C.teal, fontSize: 16,
+        }}>⚙</button>
+      </div>
+
+      {/* Carte session principale */}
+      <div className="glow-teal" style={{
+        background: `linear-gradient(135deg, rgba(45,212,191,0.08), rgba(168,85,247,0.06))`,
+        border: `0.5px solid ${C.borderAccent}`,
+        borderRadius: 12,
+        padding: 18,
+        marginBottom: 24,
+      }}>
+        <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 8px', letterSpacing: 2 }}>PROCHAINE SESSION</p>
+        <p style={{ fontSize: 26, fontWeight: 500, margin: '0 0 14px', color: C.text }}>
+          {total === 0 ? 'Tout est à jour ✓' : `${total} cartes prêtes`}
+        </p>
+        {total > 0 && (
+          <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
+            <div style={{ flex: stats.due, height: 3, background: C.teal, borderRadius: 2 }} />
+            <div style={{ flex: stats.new, height: 3, background: C.purple, borderRadius: 2 }} />
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 14, fontSize: 11, color: C.textDim, marginBottom: 14 }}>
+          <span><span style={{ color: C.teal }}>●</span> {stats.due} révisions</span>
+          <span><span style={{ color: C.purple }}>●</span> {stats.new} nouveaux</span>
+        </div>
+        <button onClick={onStartSession} disabled={total === 0} style={{
+          width: '100%', background: total === 0 ? C.border : C.teal, color: total === 0 ? C.textDim : C.bg,
+          border: 'none', padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14,
+          letterSpacing: 0.5,
+        }}>{total === 0 ? 'Reviens plus tard' : 'COMMENCER →'}</button>
+      </div>
+
+      {/* Profil actif */}
+      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROFIL ACTIF</p>
+      <button onClick={onProfile} style={{
+        width: '100%', background: C.bgCard, border: `0.5px solid ${C.border}`,
+        borderRadius: 8, padding: 14, marginBottom: 24, display: 'flex',
+        justifyContent: 'space-between', alignItems: 'center', textAlign: 'left',
+        color: C.text,
+      }}>
+        <div>
+          <p style={{ fontSize: 14, margin: '0 0 3px' }}>{profile.name}</p>
+          <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>
+            {profile.interests.join(' · ')} · {profile.sessionSize} cartes
+          </p>
+        </div>
+        <span style={{ color: C.teal, fontSize: 18 }}>›</span>
+      </button>
+
+      {/* Modes */}
+      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>MODES D'APPRENTISSAGE</p>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 24 }}>
+        <ModeCard color={C.teal} icon="◈" name="Flashcards" sub="Reconnaissance" onClick={() => onMode('flashcards')} />
+        <ModeCard color={C.purple} icon="◇" name="QCM mixte" sub="3 facettes" onClick={() => onMode('qcm')} />
+        <ModeCard color={C.pink} icon="◆" name="Dialogue IA" sub="Chat en chinois" onClick={() => onMode('dialogue')} />
+        <ModeCard color={C.amber} icon="◉" name="Stats" sub="Progression" onClick={onStats} />
+      </div>
+
+      {/* Progression */}
+      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROGRESSION HSK 1</p>
+      <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderRadius: 8, padding: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
+          <span style={{ fontSize: 13 }}>{stats.learned} / {stats.total} maîtrisés</span>
+          <span style={{ fontSize: 14, color: C.teal, fontWeight: 500 }}>
+            {stats.total > 0 ? Math.round((stats.learned / stats.total) * 100) : 0}%
+          </span>
+        </div>
+        <div style={{ height: 3, background: C.border, borderRadius: 2, overflow: 'hidden', marginBottom: 12 }}>
+          <div style={{
+            width: `${stats.total > 0 ? (stats.learned / stats.total) * 100 : 0}%`,
+            height: '100%',
+            background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+          }} />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.textDim }}>
+          <span>{HSK1_DATA.length} mots × {deriveFacets(profile.interests).length} exercices</span>
+          <span>Série : {streak} {streak > 1 ? 'jours 🔥' : 'jour'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModeCard({ color, icon, name, sub, onClick }) {
+  return (
+    <button onClick={onClick} style={{
+      background: C.bgCard, border: `0.5px solid ${C.border}`,
+      borderLeft: `2px solid ${color}`, borderRadius: 0,
+      padding: 12, textAlign: 'left', color: C.text,
+    }}>
+      <span style={{ fontSize: 16, color, display: 'block', marginBottom: 4 }}>{icon}</span>
+      <p style={{ fontSize: 13, margin: '4px 0 2px', fontWeight: 500 }}>{name}</p>
+      <p style={{ fontSize: 10, color: C.textDim, margin: 0 }}>{sub}</p>
+    </button>
+  );
+}
+
+// ============================================================
+// SESSION SCREEN — gère flashcards et QCM
+// ============================================================
+function SessionScreen({ profile, learnerState, setLearnerState, onComplete, onQuit, mode = 'mixed' }) {
+  const [queue, setQueue] = useState([]);
+  const [idx, setIdx] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [selectedAnswer, setSelectedAnswer] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [startTime] = useState(Date.now());
+  const [correctCount, setCorrectCount] = useState(0);
+
+  useEffect(() => {
+    const q = buildSessionQueue(learnerState, profile, HSK1_DATA);
+    setQueue(q);
+  }, []);
+
+  if (queue.length === 0) {
+    return (
+      <div style={{ textAlign: 'center', padding: '4rem 1rem' }}>
+        <p style={{ fontSize: 16, color: C.textDim }}>Aucune carte à réviser pour l'instant.</p>
+        <button onClick={onQuit} style={{
+          marginTop: 20, padding: '12px 24px', background: 'transparent',
+          border: `0.5px solid ${C.teal}`, color: C.teal, borderRadius: 8,
+        }}>Retour</button>
+      </div>
+    );
+  }
+
+  if (idx >= queue.length) {
+    const duration = Math.round((Date.now() - startTime) / 1000);
+    return <SessionComplete count={queue.length} correct={correctCount} duration={duration} onDone={onComplete} />;
+  }
+
+  const current = queue[idx];
+  const facet = current.facet;
+
+  const submit = (rating) => {
+    const key = `${current.item.id}_${current.facet}`;
+    const newState = fsrsUpdate(current.state, rating);
+    setLearnerState(prev => ({ ...prev, [key]: newState }));
+    if (rating >= 3) setCorrectCount(c => c + 1);
+    setIdx(idx + 1);
+    setRevealed(false);
+    setSelectedAnswer(null);
+    setFeedback(null);
+  };
+
+  return (
+    <div className="slide-up">
+      {/* Progress bar */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <span style={{ fontSize: 10, color: C.textDim, letterSpacing: 2 }}>
+          CARTE {idx + 1} / {queue.length}
+        </span>
+        <button onClick={onQuit} style={{
+          fontSize: 11, color: C.textDim, background: 'transparent', border: 'none',
+        }}>Quitter ✕</button>
+      </div>
+      <div style={{ height: 2, background: C.border, borderRadius: 1, marginBottom: 24, overflow: 'hidden' }}>
+        <div style={{
+          width: `${(idx / queue.length) * 100}%`,
+          height: '100%',
+          background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+          transition: 'width 0.3s',
+        }} />
+      </div>
+
+      <FacetBadge facet={facet} state={current.state.state} />
+
+      {/* Carte — key force le remontage à chaque nouvelle carte (reset propre des états internes) */}
+      <CardContent
+        key={`${idx}_${current.item.id}_${facet}`}
+        item={current.item}
+        facet={facet}
+        revealed={revealed}
+        setRevealed={setRevealed}
+        selectedAnswer={selectedAnswer}
+        setSelectedAnswer={setSelectedAnswer}
+        feedback={feedback}
+        setFeedback={setFeedback}
+        onSubmit={submit}
+        currentState={current.state}
+      />
+    </div>
+  );
+}
+
+// SmartRating : choisit entre AutoRatingButtons (correct) et RatingButtons (incorrect → continuer)
+// Utilisé pour QCM et saisie pinyin où l'app sait déjà si la réponse est juste.
+function SmartRating({ feedback, onRate, card }) {
+  if (feedback === 'wrong') {
+    return <RatingButtons onRate={onRate} card={card} forcedRating={1} />;
+  }
+  return <AutoRatingButtons onRate={onRate} card={card} />;
+}
+
+function FacetBadge({ facet, state }) {
+  const labels = {
+    hanzi_to_sens: 'HANZI → SENS',
+    sens_to_hanzi: 'SENS → HANZI',
+    pinyin_to_sens: 'PINYIN → SENS',
+    sens_to_pinyin: 'SENS → PINYIN',
+    hanzi_to_pinyin: 'HANZI → PINYIN',
+    pinyin_to_hanzi: 'PINYIN → HANZI',
+  };
+  const stateColors = { new: C.purple, review: C.teal, learning: C.amber, relearning: C.red };
+  return (
+    <div style={{ textAlign: 'center', margin: '8px 0 16px' }}>
+      <span style={{
+        fontSize: 9, padding: '4px 10px', border: `0.5px solid ${stateColors[state] || C.teal}`,
+        color: stateColors[state] || C.teal, borderRadius: 12, letterSpacing: 1.5,
+      }}>{labels[facet]} · {state.toUpperCase()}</span>
+    </div>
+  );
+}
+
+// Petit composant réutilisable : gros encart "question" coloré
+function QuestionBox({ children, gradient }) {
+  return (
+    <div style={{
+      background: gradient,
+      border: `0.5px solid ${C.borderAccent}`,
+      borderRadius: 12, padding: '36px 16px', margin: '16px 0', textAlign: 'center',
+      minHeight: 180,
+    }}>
+      {children}
+    </div>
+  );
+}
+
+const GRADIENTS = {
+  teal: 'linear-gradient(135deg, rgba(45,212,191,0.06), rgba(168,85,247,0.04))',
+  purple: 'linear-gradient(135deg, rgba(168,85,247,0.06), rgba(244,114,182,0.04))',
+  amber: 'linear-gradient(135deg, rgba(251,191,36,0.06), rgba(45,212,191,0.04))',
+};
+
+function CardContent({ item, facet, revealed, setRevealed, selectedAnswer, setSelectedAnswer, feedback, setFeedback, onSubmit, currentState }) {
+
+  // ===== HANZI → SENS : QCM (vois 爱, choisis "aimer") =====
+  if (facet === 'hanzi_to_sens') {
+    const distractors = useMemo(() => pickDistractors(item, HSK1_DATA, 3), [item.id]);
+    const options = useMemo(() => [...distractors, item].sort(() => Math.random() - 0.5), [item.id]);
+    const handleSelect = (opt) => {
+      if (selectedAnswer) return;
+      setSelectedAnswer(opt);
+      setFeedback(opt.id === item.id ? 'correct' : 'wrong');
+    };
+    return (
+      <>
+        <QuestionBox gradient={GRADIENTS.teal}>
+          <p className="hanzi" style={{ fontSize: 64, margin: 0, color: C.text, lineHeight: 1, fontWeight: 300 }}>
+            {item.hanzi}
+          </p>
+        </QuestionBox>
+        <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+          Quel est le sens ?
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24 }}>
+          {options.map(opt => {
+            let borderColor = C.border, bg = C.bgCard;
+            if (selectedAnswer) {
+              if (opt.id === item.id) { borderColor = C.teal; bg = 'rgba(45,212,191,0.08)'; }
+              else if (opt.id === selectedAnswer.id) { borderColor = C.red; bg = 'rgba(239,68,68,0.08)'; }
+            }
+            return (
+              <button key={opt.id} onClick={() => handleSelect(opt)} disabled={!!selectedAnswer} style={{
+                background: bg, border: `0.5px solid ${borderColor}`, color: C.text,
+                padding: 13, borderRadius: 8, textAlign: 'left', fontSize: 14,
+              }}>{opt.fr}</button>
+            );
+          })}
+        </div>
+        {selectedAnswer && <SmartRating feedback={feedback} onRate={onSubmit} card={currentState} />}
+      </>
+    );
+  }
+
+  // ===== SENS → HANZI : flashcard reveal =====
+  if (facet === 'sens_to_hanzi') {
+    return (
+      <>
+        <QuestionBox gradient={GRADIENTS.purple}>
+          <p style={{ fontSize: 22, margin: '0 0 12px', color: C.text, fontWeight: 400 }}>
+            {item.fr}
+          </p>
+          {revealed ? (
+            <>
+              <div style={{ height: 1, background: C.borderAccent, margin: '16px auto', width: '60%' }} />
+              <p className="hanzi" style={{ fontSize: 56, margin: 0, color: C.text, fontWeight: 300 }}>
+                {item.hanzi}
+              </p>
+            </>
+          ) : (
+            <button onClick={() => setRevealed(true)} style={{
+              marginTop: 24, background: 'transparent', border: `0.5px solid ${C.purple}`,
+              color: C.purple, padding: '10px 22px', borderRadius: 8, fontSize: 13, letterSpacing: 1,
+            }}>RÉVÉLER</button>
+          )}
+        </QuestionBox>
+        {revealed && <RatingButtons onRate={onSubmit} card={currentState} />}
+      </>
+    );
+  }
+
+  // ===== PINYIN → SENS : QCM (vois "ài", choisis "aimer") =====
+  if (facet === 'pinyin_to_sens') {
+    const distractors = useMemo(() => pickDistractors(item, HSK1_DATA, 3), [item.id]);
+    const options = useMemo(() => [...distractors, item].sort(() => Math.random() - 0.5), [item.id]);
+    const handleSelect = (opt) => {
+      if (selectedAnswer) return;
+      setSelectedAnswer(opt);
+      setFeedback(opt.id === item.id ? 'correct' : 'wrong');
+    };
+    return (
+      <>
+        <QuestionBox gradient={GRADIENTS.amber}>
+          <p style={{ fontSize: 36, margin: 0, color: C.text, fontWeight: 400, letterSpacing: 2 }}>
+            {item.pinyin}
+          </p>
+        </QuestionBox>
+        <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+          Quel est le sens ?
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24 }}>
+          {options.map(opt => {
+            let borderColor = C.border, bg = C.bgCard;
+            if (selectedAnswer) {
+              if (opt.id === item.id) { borderColor = C.teal; bg = 'rgba(45,212,191,0.08)'; }
+              else if (opt.id === selectedAnswer.id) { borderColor = C.red; bg = 'rgba(239,68,68,0.08)'; }
+            }
+            return (
+              <button key={opt.id} onClick={() => handleSelect(opt)} disabled={!!selectedAnswer} style={{
+                background: bg, border: `0.5px solid ${borderColor}`, color: C.text,
+                padding: 13, borderRadius: 8, textAlign: 'left', fontSize: 14,
+              }}>{opt.fr}</button>
+            );
+          })}
+        </div>
+        {selectedAnswer && <SmartRating feedback={feedback} onRate={onSubmit} card={currentState} />}
+      </>
+    );
+  }
+
+  // ===== SENS → PINYIN : taper le pinyin =====
+  if (facet === 'sens_to_pinyin') {
+    return <PinyinInputCard item={item} questionText={item.fr} questionStyle={{ fontSize: 22, fontWeight: 400 }}
+      gradient={GRADIENTS.purple} hint="Tape le pinyin (sans tons)" feedback={feedback} setFeedback={setFeedback}
+      onSubmit={onSubmit} currentState={currentState} showSensInFeedback={false} />;
+  }
+
+  // ===== HANZI → PINYIN : taper le pinyin =====
+  if (facet === 'hanzi_to_pinyin') {
+    return <PinyinInputCard item={item} questionText={item.hanzi} isHanzi={true}
+      questionStyle={{ fontSize: 64, fontWeight: 300, lineHeight: 1 }}
+      gradient={GRADIENTS.teal} hint="Tape le pinyin (sans tons)" feedback={feedback} setFeedback={setFeedback}
+      onSubmit={onSubmit} currentState={currentState} showSensInFeedback={false} />;
+  }
+
+  // ===== PINYIN → HANZI : QCM avec hanzi (vois "ài", choisis 爱) =====
+  if (facet === 'pinyin_to_hanzi') {
+    const distractors = useMemo(() => pickDistractors(item, HSK1_DATA, 3), [item.id]);
+    const options = useMemo(() => [...distractors, item].sort(() => Math.random() - 0.5), [item.id]);
+    const handleSelect = (opt) => {
+      if (selectedAnswer) return;
+      setSelectedAnswer(opt);
+      setFeedback(opt.id === item.id ? 'correct' : 'wrong');
+    };
+    return (
+      <>
+        <QuestionBox gradient={GRADIENTS.amber}>
+          <p style={{ fontSize: 36, margin: 0, color: C.text, fontWeight: 400, letterSpacing: 2 }}>
+            {item.pinyin}
+          </p>
+        </QuestionBox>
+        <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+          Quel hanzi correspond ?
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 24 }}>
+          {options.map(opt => {
+            let borderColor = C.border, bg = C.bgCard;
+            if (selectedAnswer) {
+              if (opt.id === item.id) { borderColor = C.teal; bg = 'rgba(45,212,191,0.08)'; }
+              else if (opt.id === selectedAnswer.id) { borderColor = C.red; bg = 'rgba(239,68,68,0.08)'; }
+            }
+            return (
+              <button key={opt.id} onClick={() => handleSelect(opt)} disabled={!!selectedAnswer} style={{
+                background: bg, border: `0.5px solid ${borderColor}`, color: C.text,
+                padding: '18px 8px', borderRadius: 8, textAlign: 'center',
+              }}>
+                <span className="hanzi" style={{ fontSize: 28, fontWeight: 300 }}>{opt.hanzi}</span>
+              </button>
+            );
+          })}
+        </div>
+        {selectedAnswer && <SmartRating feedback={feedback} onRate={onSubmit} card={currentState} />}
+      </>
+    );
+  }
+
+  return null;
+}
+
+// Composant réutilisable : carte avec saisie de pinyin
+function PinyinInputCard({ item, questionText, isHanzi = false, questionStyle, gradient, hint, feedback, setFeedback, onSubmit, currentState }) {
+  const [input, setInput] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+
+  const normalize = (s) => s.toLowerCase()
+    .replace(/[āáǎà]/g, 'a').replace(/[ēéěè]/g, 'e')
+    .replace(/[īíǐì]/g, 'i').replace(/[ōóǒò]/g, 'o')
+    .replace(/[ūúǔù]/g, 'u').replace(/[ǖǘǚǜü]/g, 'u')
+    .replace(/\s/g, '').trim();
+
+  const check = () => {
+    if (submitted) return;
+    setSubmitted(true);
+    setFeedback(normalize(input) === normalize(item.pinyin) ? 'correct' : 'wrong');
+  };
+
+  return (
+    <>
+      <QuestionBox gradient={gradient}>
+        <p className={isHanzi ? 'hanzi' : ''} style={{ margin: 0, color: C.text, ...questionStyle }}>
+          {questionText}
+        </p>
+        <p style={{ fontSize: 12, color: C.textDim, margin: '14px 0 0' }}>{hint}</p>
+      </QuestionBox>
+
+      <input
+        value={input} onChange={e => setInput(e.target.value)} disabled={submitted}
+        placeholder="ai, ni hao..."
+        style={{
+          width: '100%', background: C.bgCard,
+          border: `0.5px solid ${submitted ? (feedback === 'correct' ? C.teal : C.red) : C.border}`,
+          color: C.text, padding: 14, borderRadius: 8, fontSize: 16, marginBottom: 16,
+          textAlign: 'center', letterSpacing: 1,
+        }}
+        onKeyDown={e => e.key === 'Enter' && !submitted && check()}
+      />
+
+      {!submitted ? (
+        <button onClick={check} disabled={!input} style={{
+          width: '100%', background: input ? C.amber : C.border, color: input ? C.bg : C.textDim,
+          border: 'none', padding: 13, borderRadius: 8, fontSize: 14, fontWeight: 600,
+        }}>VÉRIFIER</button>
+      ) : (
+        <>
+          <div style={{
+            padding: 14, borderRadius: 8, marginBottom: 16,
+            background: feedback === 'correct' ? 'rgba(45,212,191,0.08)' : 'rgba(239,68,68,0.08)',
+            border: `0.5px solid ${feedback === 'correct' ? C.teal : C.red}`,
+          }}>
+            <p style={{ margin: 0, fontSize: 13, color: feedback === 'correct' ? C.teal : C.red }}>
+              {feedback === 'correct' ? '✓ Correct' : `✗ Bonne réponse : ${item.pinyin}`}
+            </p>
+          </div>
+          <SmartRating feedback={feedback} onRate={onSubmit} card={currentState} />
+        </>
+      )}
+    </>
+  );
+}
+
+function RatingButtons({ onRate, card, forcedRating = null }) {
+  const ratings = [
+    { value: 1, label: 'Encore', color: C.red },
+    { value: 2, label: 'Difficile', color: C.amber },
+    { value: 3, label: 'Bien', color: C.teal },
+    { value: 4, label: 'Facile', color: C.purple },
+  ];
+
+  if (forcedRating) {
+    return (
+      <button onClick={() => onRate(forcedRating)} style={{
+        width: '100%', background: 'transparent', border: `0.5px solid ${C.red}`,
+        color: C.red, padding: 13, borderRadius: 8, fontSize: 13, letterSpacing: 1,
+      }}>CONTINUER · à revoir bientôt</button>
+    );
+  }
+
+  return (
+    <>
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, textAlign: 'center', margin: '0 0 10px' }}>
+        DIFFICULTÉ RESSENTIE
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+        {ratings.map(r => {
+          const interval = predictedInterval(card, r.value);
+          return (
+            <button key={r.value} onClick={() => onRate(r.value)} style={{
+              background: 'transparent', border: `0.5px solid ${r.color}`,
+              color: r.color, padding: '12px 4px', borderRadius: 8, fontSize: 11,
+              textAlign: 'center',
+            }}>
+              {r.label}
+              <span style={{ display: 'block', fontSize: 9, opacity: 0.65, marginTop: 3 }}>
+                {intervalLabel(interval)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// AutoRatingButtons : pour les exercices où l'app sait déjà si c'est juste (QCM, saisie pinyin).
+// On propose juste "Bien" (auto-passage 1.5s) ou "Trop facile" (intervalle plus long).
+function AutoRatingButtons({ onRate, card, autoPassDelay = 1500 }) {
+  const [countdown, setCountdown] = useState(autoPassDelay);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    if (countdown <= 0) {
+      onRate(3); // "Bien"
+      return;
+    }
+    const t = setTimeout(() => setCountdown(c => c - 100), 100);
+    return () => clearTimeout(t);
+  }, [countdown, paused, onRate]);
+
+  const goodInterval = predictedInterval(card, 3);
+  const easyInterval = predictedInterval(card, 4);
+  const progress = Math.max(0, Math.min(100, (countdown / autoPassDelay) * 100));
+
+  return (
+    <>
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, textAlign: 'center', margin: '0 0 10px' }}>
+        ÉVALUATION
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 6 }}>
+        <button
+          onClick={() => onRate(3)}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          style={{
+            position: 'relative', overflow: 'hidden',
+            background: 'transparent', border: `0.5px solid ${C.teal}`,
+            color: C.teal, padding: '14px 8px', borderRadius: 8, fontSize: 12,
+            textAlign: 'center', fontWeight: 500,
+          }}>
+          {!paused && (
+            <span style={{
+              position: 'absolute', bottom: 0, left: 0, height: 2,
+              width: `${progress}%`, background: C.teal, opacity: 0.5,
+              transition: 'width 0.1s linear',
+            }} />
+          )}
+          BIEN · CONTINUER
+          <span style={{ display: 'block', fontSize: 9, opacity: 0.65, marginTop: 3 }}>
+            revoir dans {intervalLabel(goodInterval)}
+          </span>
+        </button>
+        <button
+          onClick={() => onRate(4)}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          style={{
+            background: 'transparent', border: `0.5px solid ${C.purple}`,
+            color: C.purple, padding: '14px 4px', borderRadius: 8, fontSize: 11,
+            textAlign: 'center',
+          }}>
+          TROP FACILE
+          <span style={{ display: 'block', fontSize: 9, opacity: 0.65, marginTop: 3 }}>
+            {intervalLabel(easyInterval)}
+          </span>
+        </button>
+      </div>
+    </>
+  );
+}
+
+function SessionComplete({ count, correct, duration, onDone }) {
+  const accuracy = Math.round((correct / count) * 100);
+  return (
+    <div className="slide-up" style={{ textAlign: 'center', padding: '3rem 0' }}>
+      <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 16px' }}>SESSION TERMINÉE</p>
+      <p style={{ fontSize: 64, margin: '0 0 32px', color: C.teal, fontWeight: 300 }}>
+        ✓
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 32 }}>
+        <Stat label="Cartes" value={count} color={C.teal} />
+        <Stat label="Précision" value={`${accuracy}%`} color={C.purple} />
+        <Stat label="Durée" value={`${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}`} color={C.pink} />
+      </div>
+      <button onClick={onDone} style={{
+        width: '100%', background: C.teal, color: C.bg, border: 'none',
+        padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+      }}>RETOUR ACCUEIL</button>
+    </div>
+  );
+}
+
+function Stat({ label, value, color }) {
+  return (
+    <div style={{
+      background: C.bgCard, border: `0.5px solid ${C.border}`,
+      borderLeft: `2px solid ${color}`, padding: 12, borderRadius: 0,
+    }}>
+      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 6px', letterSpacing: 1 }}>{label.toUpperCase()}</p>
+      <p style={{ fontSize: 18, color: C.text, margin: 0, fontWeight: 500 }}>{value}</p>
+    </div>
+  );
+}
+
+// ============================================================
+// PROFILE / SETTINGS
+// ============================================================
+function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding }) {
+  const interestOptions = [
+    { id: 'hanzi', label: 'Hanzi 汉字', desc: 'Les caractères chinois', color: C.teal },
+    { id: 'pinyin', label: 'Pinyin pīnyīn', desc: 'La transcription phonétique', color: C.amber },
+    { id: 'sens', label: 'Sens / traduction', desc: 'Le sens en français', color: C.purple },
+  ];
+
+  const toggleInterest = (id) => {
+    setProfile(p => {
+      const next = p.interests.includes(id)
+        ? p.interests.filter(x => x !== id)
+        : [...p.interests, id];
+      // Garder au moins 2 cochés (sinon aucun exercice possible)
+      if (next.length < 2) return p;
+      return { ...p, interests: next };
+    });
+  };
+
+  const facetCount = deriveFacets(profile.interests).length;
+
+  return (
+    <div className="slide-up">
+      <button onClick={onBack} style={{
+        background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>PROFIL</p>
+      <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 28px', color: C.text }}>Paramètres</p>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>NOM DU PROFIL</p>
+      <input
+        value={profile.name}
+        onChange={e => setProfile({ ...profile, name: e.target.value })}
+        style={{
+          width: '100%', background: C.bgCard, border: `0.5px solid ${C.border}`,
+          color: C.text, padding: 12, borderRadius: 8, fontSize: 14, marginBottom: 24,
+        }}
+      />
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>
+        CE QUE TU VEUX TRAVAILLER
+      </p>
+      <p style={{ fontSize: 11, color: C.textFaint, margin: '0 0 12px', lineHeight: 1.5 }}>
+        Minimum 2 cochés. Les exercices sont générés à partir des paires.
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+        {interestOptions.map(opt => {
+          const active = profile.interests.includes(opt.id);
+          return (
+            <button key={opt.id} onClick={() => toggleInterest(opt.id)} style={{
+              background: C.bgCard,
+              border: `0.5px solid ${active ? opt.color : C.border}`,
+              borderLeft: `2px solid ${active ? opt.color : C.border}`,
+              color: C.text, padding: 14, borderRadius: 0, fontSize: 13, textAlign: 'left',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            }}>
+              <div>
+                <p style={{ margin: '0 0 2px', fontWeight: 500 }}>{opt.label}</p>
+                <p style={{ margin: 0, fontSize: 11, color: C.textDim }}>{opt.desc}</p>
+              </div>
+              <span style={{ color: active ? opt.color : C.textFaint, fontSize: 16 }}>
+                {active ? '●' : '○'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p style={{ fontSize: 11, color: C.teal, margin: '0 0 24px', textAlign: 'center' }}>
+        → {facetCount} types d'exercices générés
+      </p>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+        TAILLE DE SESSION : {profile.sessionSize}
+      </p>
+      <input
+        type="range" min="5" max="40" value={profile.sessionSize}
+        onChange={e => setProfile({ ...profile, sessionSize: parseInt(e.target.value) })}
+        style={{ width: '100%', marginBottom: 24 }}
+      />
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+        RATIO NOUVEAUX : {Math.round(profile.newRatio * 100)}%
+      </p>
+      <input
+        type="range" min="0" max="100" value={profile.newRatio * 100}
+        onChange={e => setProfile({ ...profile, newRatio: parseInt(e.target.value) / 100 })}
+        style={{ width: '100%', marginBottom: 24 }}
+      />
+
+      <div style={{ height: 1, background: C.border, margin: '24px 0' }} />
+
+      <button onClick={onResetOnboarding} style={{
+        width: '100%', background: 'transparent', border: `0.5px solid ${C.amber}`,
+        color: C.amber, padding: 13, borderRadius: 8, fontSize: 12, letterSpacing: 1,
+      }}>↻ REFAIRE L'INTRO</button>
+    </div>
+  );
+}
+
+// ============================================================
+// STATS SCREEN
+// ============================================================
+function StatsScreen({ learnerState, profile, onBack }) {
+  const facets = deriveFacets(profile.interests);
+  const showHanzi = profile.interests.includes('hanzi');
+  const showPinyin = profile.interests.includes('pinyin');
+  const showSens = profile.interests.includes('sens');
+
+  const breakdown = useMemo(() => {
+    const counts = { new: 0, learning: 0, review: 0, relearning: 0 };
+    let totalReps = 0, totalLapses = 0;
+    for (const item of HSK1_DATA) {
+      for (const facet of facets) {
+        const key = `${item.id}_${facet}`;
+        const state = learnerState[key] || initialState();
+        counts[state.state]++;
+        totalReps += state.reps;
+        totalLapses += state.lapses;
+      }
+    }
+    const total = HSK1_DATA.length * Math.max(facets.length, 1);
+    return { counts, totalReps, totalLapses, total };
+  }, [learnerState, profile.interests]);
+
+  const knownItems = useMemo(() => {
+    if (facets.length === 0) return [];
+    const items = [];
+    for (const item of HSK1_DATA) {
+      const states = facets.map(f => learnerState[`${item.id}_${f}`] || initialState());
+      const avgReps = states.reduce((s, st) => s + st.reps, 0) / facets.length;
+      const mastered = states.filter(s => s.reps >= 2 && s.state === 'review').length;
+      items.push({ ...item, avgReps, mastered, total: facets.length });
+    }
+    return items.filter(i => i.avgReps > 0).sort((a, b) => b.mastered - a.mastered);
+  }, [learnerState, profile.interests]);
+
+  return (
+    <div className="slide-up">
+      <button onClick={onBack} style={{
+        background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>STATISTIQUES</p>
+      <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 28px', color: C.text }}>Ta progression</p>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 20 }}>
+        <Stat label="Nouvelles" value={breakdown.counts.new} color={C.purple} />
+        <Stat label="En révision" value={breakdown.counts.review} color={C.teal} />
+        <Stat label="Total reps" value={breakdown.totalReps} color={C.amber} />
+        <Stat label="Oublis" value={breakdown.totalLapses} color={C.red} />
+      </div>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+        VOCABULAIRE TRAVAILLÉ ({knownItems.length})
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {knownItems.length === 0 && (
+          <p style={{ color: C.textDim, fontSize: 13, textAlign: 'center', padding: '2rem 0' }}>
+            Aucune carte travaillée pour l'instant.<br />Lance une session !
+          </p>
+        )}
+        {knownItems.map(item => (
+          <div key={item.id} style={{
+            background: C.bgCard, border: `0.5px solid ${C.border}`,
+            borderRadius: 8, padding: 12, display: 'flex', alignItems: 'center', gap: 12,
+          }}>
+            {showHanzi && (
+              <span className="hanzi" style={{ fontSize: 22, color: C.text, minWidth: 50 }}>{item.hanzi}</span>
+            )}
+            <div style={{ flex: 1 }}>
+              {showSens && <p style={{ fontSize: 12, margin: '0 0 2px' }}>{item.fr}</p>}
+              {showPinyin && <p style={{ fontSize: 10, color: C.textDim, margin: 0, letterSpacing: 1 }}>{item.pinyin}</p>}
+            </div>
+            <div style={{ display: 'flex', gap: 3 }}>
+              {Array.from({ length: item.total }).map((_, i) => (
+                <div key={i} style={{
+                  width: 6, height: 6, borderRadius: '50%',
+                  background: i < item.mastered ? C.teal : C.border,
+                }} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// DIALOGUE SCREEN — chat avec Claude en chinois
+// ============================================================
+function DialogueScreen({ learnerState, onBack }) {
+  return (
+    <div className="slide-up" style={{ padding: '2rem 0' }}>
+      <button onClick={onBack} style={{
+        background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 24,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>DIALOGUE IA</p>
+      <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 24px', color: C.text }}>
+        <span className="hanzi" style={{ color: C.pink }}>对话</span> — bientôt disponible
+      </p>
+
+      <div style={{
+        background: 'rgba(244,114,182,0.05)',
+        border: `0.5px solid ${C.pink}`,
+        borderLeft: `2px solid ${C.pink}`,
+        borderRadius: 0,
+        padding: 20,
+        marginBottom: 24,
+      }}>
+        <p style={{ fontSize: 13, color: C.text, margin: '0 0 12px', lineHeight: 1.6 }}>
+          Le mode <strong style={{ color: C.pink }}>Dialogue IA</strong> nécessite une connexion à Claude.
+        </p>
+        <p style={{ fontSize: 12, color: C.textDim, margin: 0, lineHeight: 1.6 }}>
+          Pour l'instant, cette PWA fonctionne 100% hors-ligne avec les modes Flashcards, QCM et Pinyin.
+          Le dialogue arrivera dans une version connectée future.
+        </p>
+      </div>
+
+      <p style={{ fontSize: 11, color: C.textFaint, textAlign: 'center', fontStyle: 'italic' }}>
+        En attendant, lance une session classique 🚀
+      </p>
+    </div>
+  );
+}
+
+// ============================================================
+// ONBOARDING SCREEN — sélection initiale des facettes et préférences
+// ============================================================
+function OnboardingScreen({ initialProfile, onComplete }) {
+  const [step, setStep] = useState(0);
+  const [selectedInterests, setSelectedInterests] = useState(initialProfile.interests || ['hanzi', 'pinyin', 'sens']);
+  const [sessionSize, setSessionSize] = useState(initialProfile.sessionSize || 15);
+  const [newRatio, setNewRatio] = useState(initialProfile.newRatio || 0.3);
+  const [profileName, setProfileName] = useState(initialProfile.name || 'Mon profil');
+
+  const interestOptions = [
+    {
+      id: 'hanzi',
+      icon: '汉',
+      title: 'Hanzi',
+      desc: 'Les caractères chinois (爱, 学, 我...)',
+      color: C.teal,
+    },
+    {
+      id: 'pinyin',
+      icon: 'pīn',
+      title: 'Pinyin',
+      desc: 'La transcription phonétique (ài, xué, wǒ)',
+      color: C.amber,
+    },
+    {
+      id: 'sens',
+      icon: 'Fr',
+      title: 'Sens',
+      desc: 'La traduction française (aimer, étudier, je)',
+      color: C.purple,
+    },
+  ];
+
+  const toggle = (id) => {
+    setSelectedInterests(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  const facetCount = deriveFacets(selectedInterests).length;
+  const canContinue = selectedInterests.length >= 2;
+
+  const finish = () => {
+    onComplete({
+      name: profileName,
+      interests: selectedInterests,
+      sessionSize,
+      newRatio,
+    });
+  };
+
+  return (
+    <div className="slide-up">
+      <div style={{ display: 'flex', gap: 4, marginBottom: 32 }}>
+        {[0, 1, 2].map(i => (
+          <div key={i} style={{
+            flex: 1, height: 2, borderRadius: 1,
+            background: i <= step ? C.teal : C.border,
+            transition: 'background 0.3s',
+          }} />
+        ))}
+      </div>
+
+      {step === 0 && (
+        <>
+          <p className="hanzi" style={{ fontSize: 56, color: C.teal, margin: '0 0 8px', fontWeight: 300, lineHeight: 1 }}>
+            你好
+          </p>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 24px' }}>NǏ HǍO · BIENVENUE</p>
+
+          <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 16px', color: C.text, lineHeight: 1.3 }}>
+            Configurons ton apprentissage en 30 secondes.
+          </p>
+          <p style={{ fontSize: 14, color: C.textDim, margin: '0 0 40px', lineHeight: 1.6 }}>
+            Tu pourras tout changer plus tard dans les paramètres. Pour l'instant, on dégage l'essentiel : qu'est-ce que tu veux travailler ?
+          </p>
+
+          <button onClick={() => setStep(1)} style={{
+            width: '100%', background: C.teal, color: C.bg, border: 'none',
+            padding: 14, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+          }}>COMMENCER →</button>
+        </>
+      )}
+
+      {step === 1 && (
+        <>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 2 / 3</p>
+          <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+            Qu'est-ce que tu veux voir ?
+          </p>
+          <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 8px', lineHeight: 1.5 }}>
+            Coche tout ce que tu veux apprendre. Les exercices se construisent à partir de ces éléments.
+          </p>
+          <p style={{ fontSize: 11, color: C.textFaint, margin: '0 0 24px', lineHeight: 1.5, fontStyle: 'italic' }}>
+            ⓘ Minimum 2 cochés. Si tu décoches "hanzi", tu ne verras jamais de caractères.
+          </p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+            {interestOptions.map(opt => {
+              const active = selectedInterests.includes(opt.id);
+              return (
+                <button key={opt.id} onClick={() => toggle(opt.id)} style={{
+                  background: active ? `linear-gradient(90deg, ${opt.color}15, transparent)` : C.bgCard,
+                  border: `0.5px solid ${active ? opt.color : C.border}`,
+                  borderLeft: `3px solid ${active ? opt.color : C.border}`,
+                  borderRadius: 0, padding: 14, textAlign: 'left',
+                  display: 'flex', alignItems: 'center', gap: 14,
+                  color: C.text,
+                }}>
+                  <span className="hanzi" style={{
+                    fontSize: 24, color: active ? opt.color : C.textFaint,
+                    minWidth: 36, textAlign: 'center', fontWeight: 300,
+                  }}>{opt.icon}</span>
+                  <div style={{ flex: 1 }}>
+                    <p style={{ fontSize: 14, margin: '0 0 3px', fontWeight: 500 }}>{opt.title}</p>
+                    <p style={{ fontSize: 11, color: C.textDim, margin: 0 }}>{opt.desc}</p>
+                  </div>
+                  <span style={{
+                    width: 18, height: 18, borderRadius: 4,
+                    border: `1px solid ${active ? opt.color : C.textFaint}`,
+                    background: active ? opt.color : 'transparent',
+                    color: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 12, fontWeight: 700,
+                  }}>{active ? '✓' : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p style={{ fontSize: 11, textAlign: 'center', margin: '0 0 16px',
+            color: canContinue ? C.teal : C.amber }}>
+            {canContinue
+              ? `→ ${facetCount} types d'exercices générés`
+              : '⚠ Coche au moins 2 éléments'}
+          </p>
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setStep(0)} style={{
+              flex: 1, background: 'transparent', border: `0.5px solid ${C.border}`,
+              color: C.textDim, padding: 14, borderRadius: 8, fontSize: 13,
+            }}>← retour</button>
+            <button
+              onClick={() => setStep(2)}
+              disabled={!canContinue}
+              style={{
+                flex: 2,
+                background: canContinue ? C.teal : C.border,
+                color: canContinue ? C.bg : C.textDim,
+                border: 'none', padding: 14, borderRadius: 8,
+                fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+              }}
+            >SUIVANT →</button>
+          </div>
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>ÉTAPE 3 / 3</p>
+          <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+            Ton rythme
+          </p>
+          <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 24px', lineHeight: 1.5 }}>
+            Combien de cartes par session ? Quelle proportion de nouveaux mots ?
+          </p>
+
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 8px' }}>
+            CARTES PAR SESSION : <span style={{ color: C.teal, fontSize: 14, fontWeight: 600, letterSpacing: 0 }}>{sessionSize}</span>
+          </p>
+          <input
+            type="range" min="5" max="40" value={sessionSize}
+            onChange={e => setSessionSize(parseInt(e.target.value))}
+            style={{ width: '100%', marginBottom: 8, accentColor: C.teal }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: C.textFaint, marginBottom: 24 }}>
+            <span>court (5min)</span>
+            <span>long (20min)</span>
+          </div>
+
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 8px' }}>
+            NOUVEAUX MOTS : <span style={{ color: C.purple, fontSize: 14, fontWeight: 600, letterSpacing: 0 }}>{Math.round(newRatio * 100)}%</span>
+          </p>
+          <input
+            type="range" min="0" max="100" value={newRatio * 100}
+            onChange={e => setNewRatio(parseInt(e.target.value) / 100)}
+            style={{ width: '100%', marginBottom: 8, accentColor: C.purple }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: C.textFaint, marginBottom: 24 }}>
+            <span>tout réviser</span>
+            <span>tout nouveau</span>
+          </div>
+
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 8px' }}>NOM DE TON PROFIL</p>
+          <input
+            value={profileName}
+            onChange={e => setProfileName(e.target.value)}
+            style={{
+              width: '100%', background: C.bgCard, border: `0.5px solid ${C.border}`,
+              color: C.text, padding: 12, borderRadius: 8, fontSize: 14, marginBottom: 28,
+            }}
+          />
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setStep(1)} style={{
+              flex: 1, background: 'transparent', border: `0.5px solid ${C.border}`,
+              color: C.textDim, padding: 14, borderRadius: 8, fontSize: 13,
+            }}>← retour</button>
+            <button onClick={finish} style={{
+              flex: 2, background: C.teal, color: C.bg, border: 'none',
+              padding: 14, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+            }}>C'EST PARTI →</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+    // Mount
+    const rootEl = document.getElementById('root');
+    const loadingEl = document.getElementById('loading');
+    ReactDOM.createRoot(rootEl).render(<HSKApp />);
+    setTimeout(() => { if (loadingEl) loadingEl.style.display = 'none'; }, 100);
+  </script>
+
+  <!-- Enregistrement du service worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then(reg => console.log('SW registered:', reg.scope))
+          .catch(err => console.warn('SW registration failed:', err));
+      });
+    }
+  </script>
+</body>
+</html>
