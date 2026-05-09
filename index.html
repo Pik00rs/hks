@@ -66,6 +66,7 @@
 
   <!-- HSK content pack (vocabulaire + structures, exposé en globaux) -->
   <script src="./hsk-content.js"></script>
+  <script src="./lessons.js"></script>
 
   <!-- Code de l'app, transpilé à la volée par Babel -->
   <script type="text/babel" data-presets="react" data-type="module">
@@ -390,6 +391,195 @@ function markActivity(count = 1) {
 
 
 // ============================================================
+// LESSONS SYSTEM — Score qualité par mot + progression par leçon
+// ============================================================
+const WORD_QUALITY_KEY = 'hsk_word_quality';
+const LESSON_PROGRESS_KEY = 'hsk_lesson_progress';
+
+// VOCAB, PHRASES, LESSONS, THEMES sont chargés depuis lessons.js (variables globales)
+// Helpers d'accès rapide (lazy maps)
+let _vocabById = null;
+let _phrasesById = null;
+let _lessonsById = null;
+function getWordById(id) {
+  if (!_vocabById) {
+    _vocabById = {};
+    if (typeof VOCAB !== 'undefined') VOCAB.forEach(w => { _vocabById[w.id] = w; });
+  }
+  return _vocabById[id];
+}
+function getPhraseById(id) {
+  if (!_phrasesById) {
+    _phrasesById = {};
+    if (typeof PHRASES !== 'undefined') PHRASES.forEach(p => { _phrasesById[p.id] = p; });
+  }
+  return _phrasesById[id];
+}
+function getLessonById(id) {
+  if (!_lessonsById) {
+    _lessonsById = {};
+    if (typeof LESSONS !== 'undefined') LESSONS.forEach(l => { _lessonsById[l.id] = l; });
+  }
+  return _lessonsById[id];
+}
+function getAllLessons() {
+  return typeof LESSONS !== 'undefined' ? LESSONS : [];
+}
+
+// ===== SCORE QUALITÉ PAR MOT =====
+// Structure : { word_id: { qcm_zh_fr: bool, qcm_fr_zh: bool, fill_manual: bool, audio: bool, in_phrase: bool, errors: int, last_seen: ts } }
+// Score = (réussites multi-modal × 20) - (erreurs × 10), borné 0-100
+
+function loadWordQuality() {
+  try {
+    const raw = localStorage.getItem(WORD_QUALITY_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function saveWordQuality(q) {
+  try { localStorage.setItem(WORD_QUALITY_KEY, JSON.stringify(q)); } catch {}
+}
+
+function getWordQualityScore(wordId, qualityMap = null) {
+  const q = qualityMap || loadWordQuality();
+  const entry = q[wordId];
+  if (!entry) return 0;
+  const modalSuccess =
+    (entry.qcm_zh_fr ? 20 : 0) +
+    (entry.qcm_fr_zh ? 20 : 0) +
+    (entry.fill_manual ? 20 : 0) +
+    (entry.audio ? 20 : 0) +
+    (entry.in_phrase ? 20 : 0);
+  const errorPenalty = Math.min((entry.errors || 0) * 10, 50);
+  return Math.max(0, Math.min(100, modalSuccess - errorPenalty));
+}
+
+// Mettre à jour le score après un exercice
+function updateWordQuality(wordId, modality, isSuccess) {
+  // modality : 'qcm_zh_fr' | 'qcm_fr_zh' | 'fill_manual' | 'audio' | 'in_phrase'
+  const q = loadWordQuality();
+  if (!q[wordId]) {
+    q[wordId] = { qcm_zh_fr: false, qcm_fr_zh: false, fill_manual: false, audio: false, in_phrase: false, errors: 0, last_seen: 0 };
+  }
+  const entry = q[wordId];
+  if (isSuccess) {
+    entry[modality] = true;
+    // Une réussite "rachète" un peu d'erreur
+    if (entry.errors > 0) entry.errors = Math.max(0, entry.errors - 0.5);
+  } else {
+    entry.errors = (entry.errors || 0) + 1;
+    // Un échec invalide la réussite de cette modalité
+    entry[modality] = false;
+  }
+  entry.last_seen = Date.now();
+  saveWordQuality(q);
+  return getWordQualityScore(wordId, q);
+}
+
+// Récupérer la qualité moyenne sur une liste de mots
+function getAverageQuality(wordIds, qualityMap = null) {
+  const q = qualityMap || loadWordQuality();
+  if (wordIds.length === 0) return 0;
+  const total = wordIds.reduce((sum, id) => sum + getWordQualityScore(id, q), 0);
+  return Math.round(total / wordIds.length);
+}
+
+// ===== PROGRESSION PAR LEÇON =====
+// Structure : { lesson_id: { unlocked: bool, started_at: ts, completed_at: ts, current_phase: 1-5, phase_progress: {...} } }
+
+function loadLessonProgress() {
+  try {
+    const raw = localStorage.getItem(LESSON_PROGRESS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function saveLessonProgress(p) {
+  try { localStorage.setItem(LESSON_PROGRESS_KEY, JSON.stringify(p)); } catch {}
+}
+
+// Initialiser une leçon (la débloquer)
+function startLesson(lessonId) {
+  const progress = loadLessonProgress();
+  if (!progress[lessonId]) {
+    progress[lessonId] = {
+      unlocked: true,
+      started_at: Date.now(),
+      completed_at: null,
+      current_phase: 1,
+      phase_progress: {},
+    };
+    saveLessonProgress(progress);
+  }
+  return progress[lessonId];
+}
+
+// Mettre à jour la phase d'une leçon
+function updateLessonPhase(lessonId, phase) {
+  const progress = loadLessonProgress();
+  if (!progress[lessonId]) startLesson(lessonId);
+  progress[lessonId].current_phase = phase;
+  saveLessonProgress(progress);
+}
+
+// Marquer une leçon comme complétée
+function completeLessonPhase(lessonId, phaseNumber) {
+  const progress = loadLessonProgress();
+  if (!progress[lessonId]) startLesson(lessonId);
+  progress[lessonId].phase_progress[phaseNumber] = true;
+  if (phaseNumber >= 5) {
+    progress[lessonId].completed_at = Date.now();
+  }
+  saveLessonProgress(progress);
+}
+
+// Quelle est la prochaine leçon à faire ?
+function getNextLesson() {
+  const progress = loadLessonProgress();
+  const lessons = getAllLessons();
+  // Première leçon non complétée dans l'ordre
+  for (const lesson of lessons.sort((a, b) => a.order - b.order)) {
+    const p = progress[lesson.id];
+    if (!p || !p.completed_at) return lesson;
+  }
+  return null; // toutes les leçons sont finies
+}
+
+// État d'une leçon (pour l'affichage)
+function getLessonStatus(lessonId) {
+  const progress = loadLessonProgress();
+  const p = progress[lessonId];
+  if (!p) return 'locked';
+  if (p.completed_at) return 'completed';
+  if (p.started_at) return 'in_progress';
+  return 'unlocked';
+}
+
+// La leçon X est-elle débloquée ? (oui si la précédente est commencée OU c'est une fixed)
+function isLessonAvailable(lessonId) {
+  const lesson = getLessonById(lessonId);
+  if (!lesson) return false;
+  // Les leçons fixes s'enchaînent dans l'ordre, les autres se débloquent quand toutes les fixes sont commencées
+  if (lesson.type === 'fixed' && lesson.order === 1) return true;
+  // Pour les autres : la précédente doit être au moins commencée
+  const lessons = getAllLessons().sort((a, b) => a.order - b.order);
+  const idx = lessons.findIndex(l => l.id === lessonId);
+  if (idx <= 0) return true;
+  const prev = lessons[idx - 1];
+  const status = getLessonStatus(prev.id);
+  return status === 'in_progress' || status === 'completed';
+}
+
+// Reset complet du système leçons (pour repartir à zéro)
+function resetLessonSystem() {
+  try {
+    localStorage.removeItem(WORD_QUALITY_KEY);
+    localStorage.removeItem(LESSON_PROGRESS_KEY);
+    return true;
+  } catch { return false; }
+}
+
+
+// ============================================================
 // DATASET HSK1 — échantillon de démarrage (50 mots)
 // ============================================================
 
@@ -621,6 +811,7 @@ function buildSessionQueue(learnerState, profile, allItems) {
 // ============================================================
 function HSKApp() {
   const [screen, setScreen] = useState('home');
+  const [selectedLessonId, setSelectedLessonId] = useState(null);
   const [learnerState, setLearnerState] = useState({});
   const [profile, setProfile] = useState({
     name: 'Matin transport',
@@ -750,7 +941,16 @@ function HSKApp() {
             streak={streak}
             onStartSession={() => setScreen('session')}
             onProfile={() => setScreen('profile')}
-            onMode={(m) => setScreen(m)}
+            onMode={(m) => {
+              if (typeof m === 'string' && m.startsWith('startlesson:')) {
+                const id = m.split(':')[1];
+                setSelectedLessonId(id);
+                startLesson(id);
+                setScreen('lessonphase1');
+              } else {
+                setScreen(m);
+              }
+            }}
             onStats={() => setScreen('stats')}
           />
         )}
@@ -853,6 +1053,30 @@ function HSKApp() {
             onBack={() => setScreen('home')}
           />
         )}
+        {screen === 'lessonslist' && (
+          <LessonsListScreen
+            onBack={() => setScreen('home')}
+            onSelectLesson={(id) => { setSelectedLessonId(id); setScreen('lessondetail'); }}
+          />
+        )}
+        {screen === 'lessondetail' && selectedLessonId && (
+          <LessonDetailScreen
+            lessonId={selectedLessonId}
+            onBack={() => setScreen('lessonslist')}
+            onStart={(id) => { startLesson(id); setScreen('lessonphase1'); }}
+          />
+        )}
+        {screen === 'lessonphase1' && selectedLessonId && (
+          <LessonPhase1Screen
+            lessonId={selectedLessonId}
+            onBack={() => setScreen('lessondetail')}
+            onPhaseComplete={() => {
+              completeLessonPhase(selectedLessonId, 1);
+              updateLessonPhase(selectedLessonId, 2);
+              setScreen('lessondetail');
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -889,34 +1113,69 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
         }}>⚙</button>
       </div>
 
-      {/* Carte session principale */}
-      <div className="glow-teal" style={{
-        background: `linear-gradient(135deg, rgba(45,212,191,0.08), rgba(168,85,247,0.06))`,
-        border: `0.5px solid ${C.borderAccent}`,
-        borderRadius: 12,
-        padding: 18,
-        marginBottom: 24,
-      }}>
-        <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 8px', letterSpacing: 2 }}>PROCHAINE SESSION</p>
-        <p style={{ fontSize: 26, fontWeight: 500, margin: '0 0 14px', color: C.text }}>
-          {total === 0 ? 'Tout est à jour ✓' : `${total} cartes prêtes`}
-        </p>
-        {total > 0 && (
-          <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
-            <div style={{ flex: stats.due, height: 3, background: C.teal, borderRadius: 2 }} />
-            <div style={{ flex: stats.new, height: 3, background: C.purple, borderRadius: 2 }} />
+      {/* Carte session principale — basée sur les leçons */}
+      {(() => {
+        const nextLesson = getNextLesson();
+        const wordQ = loadWordQuality();
+        const lessonProgress = nextLesson ? loadLessonProgress()[nextLesson.id] : null;
+        const isStarted = !!lessonProgress;
+        const avgQ = nextLesson ? getAverageQuality(nextLesson.word_ids, wordQ) : 0;
+
+        if (!nextLesson) {
+          return (
+            <div className="glow-teal" style={{
+              background: `linear-gradient(135deg, rgba(45,212,191,0.08), rgba(168,85,247,0.06))`,
+              border: `0.5px solid ${C.borderAccent}`,
+              borderRadius: 12, padding: 18, marginBottom: 24,
+            }}>
+              <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 8px', letterSpacing: 2 }}>SESSION DU JOUR</p>
+              <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+                Toutes leçons faites ✓
+              </p>
+              <p style={{ fontSize: 12, color: C.textDim, margin: 0, lineHeight: 1.5 }}>
+                Bravo ! Tu peux revoir les leçons existantes ou utiliser les modes libres.
+              </p>
+            </div>
+          );
+        }
+
+        return (
+          <div className="glow-teal" style={{
+            background: `linear-gradient(135deg, rgba(45,212,191,0.08), rgba(168,85,247,0.06))`,
+            border: `0.5px solid ${C.borderAccent}`,
+            borderRadius: 12, padding: 18, marginBottom: 24,
+          }}>
+            <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 6px', letterSpacing: 2 }}>
+              {isStarted ? 'CONTINUE TA LEÇON' : 'PROCHAINE LEÇON'}
+            </p>
+            <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 4px', color: C.text }}>
+              {nextLesson.theme}
+            </p>
+            <p style={{ fontSize: 11, color: C.textDim, margin: '0 0 14px' }}>
+              {nextLesson.chapter} · {nextLesson.word_ids.length} mots · {nextLesson.phrase_ids?.length || 0} phrases
+            </p>
+            {isStarted && (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: C.textDim, marginBottom: 4 }}>
+                  <span>Qualité moyenne</span>
+                  <span style={{ color: C.teal }}>{avgQ}%</span>
+                </div>
+                <div style={{ height: 3, background: C.border, borderRadius: 2, overflow: 'hidden' }}>
+                  <div style={{
+                    width: `${avgQ}%`, height: '100%',
+                    background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+                  }} />
+                </div>
+              </div>
+            )}
+            <button onClick={() => onMode('startlesson:' + nextLesson.id)} style={{
+              width: '100%', background: C.teal, color: C.bg,
+              border: 'none', padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14,
+              letterSpacing: 0.5,
+            }}>{isStarted ? 'CONTINUER →' : 'COMMENCER →'}</button>
           </div>
-        )}
-        <div style={{ display: 'flex', gap: 14, fontSize: 11, color: C.textDim, marginBottom: 14 }}>
-          <span><span style={{ color: C.teal }}>●</span> {stats.due} révisions</span>
-          <span><span style={{ color: C.purple }}>●</span> {stats.new} nouveaux</span>
-        </div>
-        <button onClick={onStartSession} disabled={total === 0} style={{
-          width: '100%', background: total === 0 ? C.border : C.teal, color: total === 0 ? C.textDim : C.bg,
-          border: 'none', padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14,
-          letterSpacing: 0.5,
-        }}>{total === 0 ? 'Reviens plus tard' : 'COMMENCER →'}</button>
-      </div>
+        );
+      })()}
 
       {/* Profil actif */}
       <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROFIL ACTIF</p>
@@ -939,10 +1198,17 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
       <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>EXPLORER</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 24 }}>
         <ModeCard
+          color={C.teal}
+          icon="◍"
+          name="Mes leçons"
+          sub={`${getAllLessons().length} dispo`}
+          onClick={() => onMode('lessonslist')}
+        />
+        <ModeCard
           color={C.amber}
           icon="◇"
-          name="Modes"
-          sub={`${isOnline ? 'tout dispo' : (packAvailable.total > 0 ? `📦 ${packAvailable.total} offline` : 'offline limité')}`}
+          name="Modes libres"
+          sub="Boîte à outils"
           onClick={() => onMode('modes')}
         />
         <ModeCard
@@ -959,36 +1225,42 @@ function HomeScreen({ stats, profile, streak, onStartSession, onProfile, onMode,
           sub="Heatmap d'étude"
           onClick={() => onMode('calendar')}
         />
-        <ModeCard
-          color={C.teal}
-          icon="◉"
-          name="Stats"
-          sub="Progression"
-          onClick={onStats}
-        />
       </div>
 
       {/* Progression */}
-      <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROGRESSION {(profile.hskLevels || ['hsk1']).map(l => l.toUpperCase()).join(' + ')}</p>
-      <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderRadius: 8, padding: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
-          <span style={{ fontSize: 13 }}>{stats.learned} / {stats.total} maîtrisés</span>
-          <span style={{ fontSize: 14, color: C.teal, fontWeight: 500 }}>
-            {stats.total > 0 ? Math.round((stats.learned / stats.total) * 100) : 0}%
-          </span>
-        </div>
-        <div style={{ height: 3, background: C.border, borderRadius: 2, overflow: 'hidden', marginBottom: 12 }}>
-          <div style={{
-            width: `${stats.total > 0 ? (stats.learned / stats.total) * 100 : 0}%`,
-            height: '100%',
-            background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
-          }} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.textDim }}>
-          <span>{HSK1_DATA.filter(w => w.tags.some(t => (profile.hskLevels || ['hsk1']).includes(t))).length} mots × {deriveFacets(profile.interests).length} exercices</span>
-          <span>Série : {streak} {streak > 1 ? 'jours 🔥' : 'jour'}</span>
-        </div>
-      </div>
+      {/* Progression globale (basée sur les leçons) */}
+      {(() => {
+        const allLessons = getAllLessons();
+        const lessonProgress = loadLessonProgress();
+        const completed = allLessons.filter(l => lessonProgress[l.id]?.completed_at).length;
+        const inProgress = allLessons.filter(l => lessonProgress[l.id]?.started_at && !lessonProgress[l.id]?.completed_at).length;
+        const wordQ = loadWordQuality();
+        const allWordIds = allLessons.flatMap(l => l.word_ids);
+        const masteredWords = allWordIds.filter(id => getWordQualityScore(id, wordQ) >= 80).length;
+        const pct = allLessons.length > 0 ? Math.round((completed / allLessons.length) * 100) : 0;
+
+        return (
+          <>
+            <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 10px', letterSpacing: 2 }}>PROGRESSION GLOBALE</p>
+            <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderRadius: 8, padding: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
+                <span style={{ fontSize: 13 }}>{completed} / {allLessons.length} leçons</span>
+                <span style={{ fontSize: 14, color: C.teal, fontWeight: 500 }}>{pct}%</span>
+              </div>
+              <div style={{ height: 3, background: C.border, borderRadius: 2, overflow: 'hidden', marginBottom: 12 }}>
+                <div style={{
+                  width: `${pct}%`, height: '100%',
+                  background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+                }} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.textDim }}>
+                <span>{masteredWords} mots maîtrisés · {inProgress} leçon{inProgress > 1 ? 's' : ''} en cours</span>
+                <span>Série : {streak} {streak > 1 ? 'jours 🔥' : 'jour'}</span>
+              </div>
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }
@@ -1737,18 +2009,22 @@ function ProfileScreen({ profile, setProfile, onBack, onResetOnboarding, onOpenP
       }}>↻ REFAIRE L'INTRO</button>
 
       <button onClick={() => {
-        if (confirm('Réinitialiser TOUTE ta progression ? Cette action est irréversible.')) {
+        if (confirm('Réinitialiser TOUTE ta progression (mots + leçons + erreurs + calendrier) ? Cette action est irréversible.')) {
           if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('hsk_learner_state');
             localStorage.removeItem('hsk_streak');
             localStorage.removeItem('hsk_last_session');
+            localStorage.removeItem('hsk_word_quality');
+            localStorage.removeItem('hsk_lesson_progress');
+            localStorage.removeItem('hsk_error_log');
+            localStorage.removeItem('hsk_calendar');
             location.reload();
           }
         }
       }} style={{
         width: '100%', background: 'transparent', border: `0.5px solid ${C.red}`,
         color: C.red, padding: 13, borderRadius: 8, fontSize: 12, letterSpacing: 1,
-      }}>⚠ RESET PROGRESSION</button>
+      }}>⚠ RESET PROGRESSION COMPLÈTE</button>
     </div>
   );
 }
@@ -3886,6 +4162,613 @@ function CalendarScreen({ onBack }) {
       <p style={{ fontSize: 11, color: C.textFaint, textAlign: 'center', fontStyle: 'italic', lineHeight: 1.5 }}>
         Chaque carré = un jour. L'intensité reflète le nombre de sessions complétées.
       </p>
+    </div>
+  );
+}
+
+
+// ============================================================
+// LESSONS LIST — Vue d'ensemble de toutes les leçons par chapitre
+// ============================================================
+function LessonsListScreen({ onBack, onSelectLesson }) {
+  const lessons = useMemo(() => getAllLessons().sort((a, b) => a.order - b.order), []);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // Grouper par chapitre
+  const grouped = useMemo(() => {
+    const g = {};
+    for (const l of lessons) {
+      const chap = l.chapter || 'Autres';
+      if (!g[chap]) g[chap] = [];
+      g[chap].push(l);
+    }
+    return g;
+  }, [lessons]);
+
+  const wordQuality = loadWordQuality();
+  const progress = loadLessonProgress();
+
+  return (
+    <div className="slide-up">
+      <button onClick={onBack} style={{
+        background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 11, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>LEÇONS</p>
+      <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+        <span className="hanzi" style={{ color: C.teal }}>课程</span> · {lessons.length} leçons
+      </p>
+      <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 24px', lineHeight: 1.5 }}>
+        Parcours organisé par thème. Chaque leçon = 10-15 mots + phrases.
+      </p>
+
+      {/* Stats globales */}
+      {(() => {
+        const completed = lessons.filter(l => progress[l.id]?.completed_at).length;
+        const inProgress = lessons.filter(l => progress[l.id]?.started_at && !progress[l.id]?.completed_at).length;
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 24 }}>
+            <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderLeft: `2px solid ${C.teal}`, padding: 10 }}>
+              <p style={{ fontSize: 9, color: C.textDim, letterSpacing: 1, margin: '0 0 4px' }}>FAITES</p>
+              <p style={{ fontSize: 18, color: C.teal, margin: 0, fontWeight: 500 }}>{completed}</p>
+            </div>
+            <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderLeft: `2px solid ${C.amber}`, padding: 10 }}>
+              <p style={{ fontSize: 9, color: C.textDim, letterSpacing: 1, margin: '0 0 4px' }}>EN COURS</p>
+              <p style={{ fontSize: 18, color: C.amber, margin: 0, fontWeight: 500 }}>{inProgress}</p>
+            </div>
+            <div style={{ background: C.bgCard, border: `0.5px solid ${C.border}`, borderLeft: `2px solid ${C.purple}`, padding: 10 }}>
+              <p style={{ fontSize: 9, color: C.textDim, letterSpacing: 1, margin: '0 0 4px' }}>RESTANTES</p>
+              <p style={{ fontSize: 18, color: C.purple, margin: 0, fontWeight: 500 }}>{lessons.length - completed - inProgress}</p>
+            </div>
+          </div>
+        );
+      })()}
+
+      {Object.entries(grouped).map(([chapter, lessonsInChap]) => (
+        <div key={chapter} style={{ marginBottom: 20 }}>
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+            {chapter.toUpperCase()} · {lessonsInChap.length} leçons
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {lessonsInChap.map(l => {
+              const status = getLessonStatus(l.id);
+              const available = isLessonAvailable(l.id);
+              const avgQuality = getAverageQuality(l.word_ids, wordQuality);
+
+              let borderColor = C.border;
+              let bg = C.bgCard;
+              let icon = '○';
+              let iconColor = C.textFaint;
+              let opacity = 1;
+
+              if (status === 'completed') {
+                borderColor = C.teal;
+                icon = '✓';
+                iconColor = C.teal;
+              } else if (status === 'in_progress') {
+                borderColor = C.amber;
+                icon = '◐';
+                iconColor = C.amber;
+              } else if (!available) {
+                opacity = 0.4;
+                icon = '◌';
+              }
+
+              return (
+                <button
+                  key={l.id}
+                  onClick={() => available && onSelectLesson(l.id)}
+                  disabled={!available}
+                  style={{
+                    background: bg, border: `0.5px solid ${C.border}`,
+                    borderLeft: `2px solid ${borderColor}`,
+                    color: C.text, padding: 12, borderRadius: 0, textAlign: 'left',
+                    display: 'flex', alignItems: 'center', gap: 12, opacity, width: '100%',
+                  }}>
+                  <span style={{ fontSize: 18, color: iconColor, minWidth: 22, textAlign: 'center' }}>
+                    {icon}
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ fontSize: 13, margin: '0 0 2px', fontWeight: 500 }}>
+                      {l.theme}
+                    </p>
+                    <p style={{ fontSize: 10, color: C.textDim, margin: 0 }}>
+                      {l.word_ids.length} mots · {l.phrase_ids?.length || 0} phrases
+                      {status !== 'locked' && ` · qualité ${avgQuality}%`}
+                    </p>
+                  </div>
+                  {available && <span style={{ color: borderColor, fontSize: 16 }}>›</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+// ============================================================
+// LESSON DETAIL — Vue d'une leçon avant de la lancer
+// ============================================================
+function LessonDetailScreen({ lessonId, onBack, onStart }) {
+  const lesson = getLessonById(lessonId);
+  if (!lesson) {
+    return (
+      <div className="slide-up">
+        <button onClick={onBack} style={{
+          background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+        }}>← retour</button>
+        <p style={{ color: C.textDim }}>Leçon introuvable.</p>
+      </div>
+    );
+  }
+
+  const words = lesson.word_ids.map(id => getWordById(id)).filter(Boolean);
+  const phrases = (lesson.phrase_ids || []).map(id => getPhraseById(id)).filter(Boolean);
+  const progress = loadLessonProgress()[lesson.id];
+  const wordQuality = loadWordQuality();
+  const avgQuality = getAverageQuality(lesson.word_ids, wordQuality);
+
+  const phaseLabels = {
+    1: 'Apprentissage des mots',
+    2: 'Mots + phrases simples',
+    3: 'Phrases complètes',
+    4: 'Renforcement',
+    5: 'Texte de synthèse',
+  };
+
+  const currentPhase = progress?.current_phase || 1;
+  const isCompleted = progress?.completed_at;
+
+  return (
+    <div className="slide-up">
+      <button onClick={onBack} style={{
+        background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+      }}>← retour</button>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 6px' }}>
+        {lesson.chapter.toUpperCase()} · #{lesson.order}
+      </p>
+      <p style={{ fontSize: 24, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+        {lesson.theme}
+      </p>
+      <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 24px', lineHeight: 1.5 }}>
+        {lesson.description}
+      </p>
+
+      {/* Statut + score qualité */}
+      <div style={{
+        background: 'linear-gradient(135deg, rgba(45,212,191,0.06), rgba(168,85,247,0.04))',
+        border: `0.5px solid ${C.borderAccent}`,
+        borderRadius: 12, padding: 16, marginBottom: 20,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: 0 }}>QUALITÉ MOYENNE</p>
+          <span style={{ fontSize: 20, color: C.teal, fontWeight: 500 }}>{avgQuality}%</span>
+        </div>
+        <div style={{ height: 4, background: C.border, borderRadius: 2, overflow: 'hidden' }}>
+          <div style={{
+            width: `${avgQuality}%`, height: '100%',
+            background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`,
+            transition: 'width 0.3s',
+          }} />
+        </div>
+        {progress && (
+          <p style={{ fontSize: 11, color: C.textDim, margin: '10px 0 0' }}>
+            Phase actuelle : {currentPhase}/5 — {phaseLabels[currentPhase]}
+          </p>
+        )}
+      </div>
+
+      {/* Liste des mots cibles */}
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+        MOTS CIBLES ({words.length})
+      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 20 }}>
+        {words.map(w => {
+          const score = getWordQualityScore(w.id, wordQuality);
+          let color = C.textFaint;
+          if (score >= 80) color = C.teal;
+          else if (score >= 50) color = C.amber;
+          else if (score > 0) color = C.purple;
+          return (
+            <div key={w.id} style={{
+              background: C.bgCard, border: `0.5px solid ${C.border}`,
+              borderLeft: `2px solid ${color}`,
+              padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 6,
+            }}>
+              <span className="hanzi" style={{ fontSize: 16, color: C.text }}>{w.hanzi}</span>
+              <span style={{ fontSize: 9, color: C.textDim }}>{w.pinyin}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Phrases si dispo */}
+      {phrases.length > 0 && (
+        <>
+          <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 10px' }}>
+            PHRASES ASSOCIÉES ({phrases.length})
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 24 }}>
+            {phrases.slice(0, 5).map(p => (
+              <div key={p.id} style={{
+                background: C.bgCard, border: `0.5px solid ${C.border}`,
+                padding: 10,
+              }}>
+                <p className="hanzi" style={{ fontSize: 14, color: C.text, margin: '0 0 2px' }}>{p.hanzi}</p>
+                <p style={{ fontSize: 10, color: C.textDim, margin: '0 0 2px', letterSpacing: 0.5 }}>{p.pinyin}</p>
+                <p style={{ fontSize: 11, color: C.textFaint, margin: 0 }}>{p.fr}</p>
+              </div>
+            ))}
+            {phrases.length > 5 && (
+              <p style={{ fontSize: 11, color: C.textFaint, textAlign: 'center', fontStyle: 'italic', margin: 0 }}>
+                + {phrases.length - 5} autres
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Bouton démarrer */}
+      <button onClick={() => onStart(lesson.id)} style={{
+        width: '100%',
+        background: isCompleted ? C.purple : C.teal,
+        color: C.bg, border: 'none', padding: 14, borderRadius: 8,
+        fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+      }}>
+        {isCompleted ? '↻ REVOIR LA LEÇON' : progress ? 'CONTINUER →' : 'COMMENCER →'}
+      </button>
+    </div>
+  );
+}
+
+
+// ============================================================
+// LESSON PHASE 1 — Apprentissage des mots cibles
+// QCM pinyin→fr, fr→pinyin, remplissage manuel
+// On boucle sur les mots jusqu'à ce qu'ils soient marqués "connus" (qualité >= 60% sur ces 3 modalités)
+// ============================================================
+function LessonPhase1Screen({ lessonId, onBack, onPhaseComplete }) {
+  const lesson = getLessonById(lessonId);
+  const words = lesson.word_ids.map(id => getWordById(id)).filter(Boolean);
+
+  // État de l'exercice courant
+  const [currentExo, setCurrentExo] = useState(null); // { word, modality, options/input }
+  const [submitted, setSubmitted] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [userInput, setUserInput] = useState('');
+  const [stats, setStats] = useState({ done: 0, correct: 0 });
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // Calcul de la progression
+  const wordQuality = useMemo(() => loadWordQuality(), [refreshKey]);
+  const wordsToWork = useMemo(() => {
+    // Mots dont la modalité QCM ou fill_manual n'est pas encore validée
+    return words.filter(w => {
+      const q = wordQuality[w.id] || {};
+      return !(q.qcm_zh_fr && q.qcm_fr_zh && q.fill_manual);
+    });
+  }, [words, wordQuality]);
+
+  // Calculer les pools de distracteurs (autres mots de la leçon + mots du même thème)
+  const distractorPool = useMemo(() => {
+    if (typeof VOCAB === 'undefined') return [];
+    return VOCAB.filter(w => w.theme === lesson.theme_code).slice(0, 50);
+  }, [lesson.theme_code]);
+
+  // Choisir le prochain exercice
+  const pickNext = () => {
+    setSubmitted(false);
+    setFeedback(null);
+    setUserInput('');
+
+    if (wordsToWork.length === 0) {
+      // Phase 1 terminée
+      setCurrentExo(null);
+      return;
+    }
+
+    // Choisir un mot à travailler (priorité au moins maîtrisé)
+    const sortedWords = [...wordsToWork].sort((a, b) => {
+      const qa = wordQuality[a.id] || {};
+      const qb = wordQuality[b.id] || {};
+      const scoreA = (qa.qcm_zh_fr ? 1 : 0) + (qa.qcm_fr_zh ? 1 : 0) + (qa.fill_manual ? 1 : 0);
+      const scoreB = (qb.qcm_zh_fr ? 1 : 0) + (qb.qcm_fr_zh ? 1 : 0) + (qb.fill_manual ? 1 : 0);
+      return scoreA - scoreB; // moins maîtrisé d'abord
+    });
+    const word = sortedWords[Math.floor(Math.random() * Math.min(3, sortedWords.length))];
+
+    // Choisir la modalité non encore validée pour ce mot
+    const q = wordQuality[word.id] || {};
+    const modalities = [];
+    if (!q.qcm_zh_fr) modalities.push('qcm_zh_fr');
+    if (!q.qcm_fr_zh) modalities.push('qcm_fr_zh');
+    if (!q.fill_manual) modalities.push('fill_manual');
+
+    const modality = modalities[Math.floor(Math.random() * modalities.length)];
+
+    // Construire l'exercice
+    if (modality === 'qcm_zh_fr' || modality === 'qcm_fr_zh') {
+      // Distracteurs : 3 autres mots du même thème, ou de la leçon, ou globaux
+      let candidates = distractorPool.filter(w => w.id !== word.id);
+      if (candidates.length < 3) {
+        candidates = (typeof VOCAB !== 'undefined' ? VOCAB : []).filter(w => w.id !== word.id);
+      }
+      // Mélanger
+      const distractors = [...candidates].sort(() => Math.random() - 0.5).slice(0, 3);
+      const all = [...distractors, word].sort(() => Math.random() - 0.5);
+      setCurrentExo({ word, modality, options: all });
+    } else {
+      // Remplissage manuel : user tape le pinyin du mot
+      setCurrentExo({ word, modality });
+    }
+  };
+
+  useEffect(() => {
+    if (!currentExo && wordsToWork.length > 0) pickNext();
+    if (wordsToWork.length === 0) setCurrentExo(null);
+  }, [wordsToWork.length, refreshKey]);
+
+  if (!lesson) return <p style={{ color: C.textDim }}>Leçon introuvable.</p>;
+
+  // Si tous les mots sont validés
+  if (wordsToWork.length === 0) {
+    return (
+      <div className="slide-up">
+        <button onClick={onBack} style={{
+          background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0, marginBottom: 16,
+        }}>← retour</button>
+
+        <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+          <p style={{ fontSize: 56, margin: '0 0 16px', color: C.teal }}>✓</p>
+          <p style={{ fontSize: 22, fontWeight: 500, margin: '0 0 8px', color: C.text }}>
+            Phase 1 terminée
+          </p>
+          <p style={{ fontSize: 13, color: C.textDim, margin: '0 0 24px', lineHeight: 1.6 }}>
+            Tu as validé toutes les modalités sur les {words.length} mots de cette leçon.
+            Phase 2 : mots + phrases simples (à venir au prochain sprint).
+          </p>
+          <button onClick={onPhaseComplete} style={{
+            background: C.teal, color: C.bg, border: 'none',
+            padding: '12px 28px', borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+          }}>RETOUR À LA LEÇON</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentExo) return null;
+
+  const { word, modality, options } = currentExo;
+
+  // Handler QCM
+  const handleQCMSelect = (opt) => {
+    if (submitted) return;
+    setSubmitted(true);
+    const correct = opt.id === word.id;
+    setFeedback(correct ? 'correct' : 'wrong');
+    setStats(s => ({ done: s.done + 1, correct: s.correct + (correct ? 1 : 0) }));
+    updateWordQuality(word.id, modality, correct);
+    if (!correct) {
+      logError({
+        item_id: word.id, hanzi: word.hanzi, pinyin: word.pinyin, fr: word.fr,
+        facet: modality, mode: 'lesson_phase1',
+        error_type: detectErrorType(word, opt, 'qcm'),
+        user_answer: modality === 'qcm_zh_fr' ? opt.fr : opt.pinyin,
+        correct_answer: modality === 'qcm_zh_fr' ? word.fr : word.pinyin,
+        confused_with: opt.hanzi,
+      });
+    }
+    markActivity(1);
+  };
+
+  // Handler remplissage manuel
+  const normalizeInput = (s) => s.toLowerCase().trim()
+    .replace(/[āáǎà]/g, 'a').replace(/[ēéěè]/g, 'e').replace(/[īíǐì]/g, 'i')
+    .replace(/[ōóǒò]/g, 'o').replace(/[ūúǔù]/g, 'u').replace(/[ǖǘǚǜü]/g, 'u')
+    .replace(/\s+/g, '');
+
+  const handleFillSubmit = () => {
+    if (submitted) return;
+    setSubmitted(true);
+    const correct = normalizeInput(userInput) === normalizeInput(word.pinyin);
+    setFeedback(correct ? 'correct' : 'wrong');
+    setStats(s => ({ done: s.done + 1, correct: s.correct + (correct ? 1 : 0) }));
+    updateWordQuality(word.id, modality, correct);
+    if (!correct) {
+      logError({
+        item_id: word.id, hanzi: word.hanzi, pinyin: word.pinyin, fr: word.fr,
+        facet: 'fill_manual', mode: 'lesson_phase1',
+        error_type: 'unknown',
+        user_answer: userInput, correct_answer: word.pinyin,
+      });
+    }
+    markActivity(1);
+  };
+
+  const handleNext = () => {
+    setRefreshKey(k => k + 1);
+    pickNext();
+  };
+
+  const totalToValidate = words.length * 3; // 3 modalités par mot
+  const validated = words.reduce((sum, w) => {
+    const q = wordQuality[w.id] || {};
+    return sum + (q.qcm_zh_fr ? 1 : 0) + (q.qcm_fr_zh ? 1 : 0) + (q.fill_manual ? 1 : 0);
+  }, 0);
+
+  return (
+    <div className="slide-up">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <button onClick={onBack} style={{
+          background: 'transparent', border: 'none', color: C.teal, fontSize: 13, padding: 0,
+        }}>← retour</button>
+        <span style={{ fontSize: 11, color: C.textDim, letterSpacing: 1 }}>
+          {validated} / {totalToValidate} validations
+        </span>
+      </div>
+
+      <p style={{ fontSize: 10, color: C.textDim, letterSpacing: 2, margin: '0 0 4px' }}>
+        PHASE 1 · APPRENTISSAGE
+      </p>
+      <p style={{ fontSize: 16, margin: '0 0 16px', color: C.text }}>{lesson.theme}</p>
+
+      {/* Barre de progression de la phase */}
+      <div style={{ height: 3, background: C.border, borderRadius: 2, overflow: 'hidden', marginBottom: 20 }}>
+        <div style={{
+          width: `${(validated / totalToValidate) * 100}%`, height: '100%',
+          background: `linear-gradient(90deg, ${C.teal}, ${C.purple})`, transition: 'width 0.3s',
+        }} />
+      </div>
+
+      {/* QCM hanzi → fr */}
+      {modality === 'qcm_zh_fr' && (
+        <>
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(45,212,191,0.08), rgba(168,85,247,0.06))',
+            border: `0.5px solid ${C.borderAccent}`,
+            borderRadius: 12, padding: '32px 16px', marginBottom: 16, textAlign: 'center',
+          }}>
+            <p className="hanzi" style={{ fontSize: 56, margin: 0, color: C.text, fontWeight: 300 }}>
+              {word.hanzi}
+            </p>
+            <p style={{ fontSize: 13, color: C.textDim, margin: '12px 0 0', letterSpacing: 1 }}>
+              {word.pinyin}
+            </p>
+            {isTTSAvailable() && (
+              <button onClick={() => speak(word.hanzi)} style={{
+                marginTop: 12, background: 'transparent', border: `0.5px solid ${C.teal}`, color: C.teal,
+                padding: '5px 12px', borderRadius: 8, fontSize: 11, letterSpacing: 1,
+              }}>♪ ÉCOUTER</button>
+            )}
+          </div>
+          <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+            Quel est le sens ?
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+            {options.map(opt => {
+              let borderColor = C.border, bg = C.bgCard;
+              if (submitted) {
+                if (opt.id === word.id) { borderColor = C.teal; bg = 'rgba(45,212,191,0.08)'; }
+                else if (feedback === 'wrong') { /* ne pas highlight les wrong sauf celui qu'on a choisi */ }
+              }
+              return (
+                <button key={opt.id} onClick={() => handleQCMSelect(opt)} disabled={submitted} style={{
+                  background: bg, border: `0.5px solid ${borderColor}`, color: C.text,
+                  padding: 13, borderRadius: 8, textAlign: 'left', fontSize: 14,
+                }}>{opt.fr}</button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* QCM fr → hanzi */}
+      {modality === 'qcm_fr_zh' && (
+        <>
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(244,114,182,0.06), rgba(168,85,247,0.04))',
+            border: `0.5px solid ${C.borderAccent}`,
+            borderRadius: 12, padding: '24px 16px', marginBottom: 16, textAlign: 'center',
+          }}>
+            <p style={{ fontSize: 22, margin: 0, color: C.text, fontWeight: 400 }}>
+              {word.fr}
+            </p>
+          </div>
+          <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+            Quel hanzi correspond ?
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+            {options.map(opt => {
+              let borderColor = C.border, bg = C.bgCard;
+              if (submitted) {
+                if (opt.id === word.id) { borderColor = C.teal; bg = 'rgba(45,212,191,0.08)'; }
+              }
+              return (
+                <button key={opt.id} onClick={() => handleQCMSelect(opt)} disabled={submitted} style={{
+                  background: bg, border: `0.5px solid ${borderColor}`, color: C.text,
+                  padding: 13, borderRadius: 8, textAlign: 'left', fontSize: 16,
+                  display: 'flex', alignItems: 'center', gap: 10,
+                }}>
+                  <span className="hanzi" style={{ fontSize: 20 }}>{opt.hanzi}</span>
+                  <span style={{ fontSize: 10, color: C.textDim }}>{opt.pinyin}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Remplissage manuel */}
+      {modality === 'fill_manual' && (
+        <>
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(251,191,36,0.06), rgba(244,114,182,0.04))',
+            border: `0.5px solid ${C.borderAccent}`,
+            borderRadius: 12, padding: '32px 16px', marginBottom: 16, textAlign: 'center',
+          }}>
+            <p className="hanzi" style={{ fontSize: 48, margin: '0 0 8px', color: C.text, fontWeight: 300 }}>
+              {word.hanzi}
+            </p>
+            <p style={{ fontSize: 13, color: C.textDim, margin: 0 }}>
+              ({word.fr})
+            </p>
+          </div>
+          <p style={{ textAlign: 'center', fontSize: 12, color: C.textDim, margin: '0 0 14px' }}>
+            Tape le pinyin (les tons sont optionnels)
+          </p>
+          <input
+            type="text" value={userInput} onChange={e => setUserInput(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && handleFillSubmit()}
+            disabled={submitted}
+            placeholder="ex: ni hao"
+            autoFocus
+            style={{
+              width: '100%', boxSizing: 'border-box',
+              background: C.bgCard,
+              border: `0.5px solid ${submitted ? (feedback === 'correct' ? C.teal : C.red) : C.border}`,
+              color: C.text, padding: 14, borderRadius: 8, fontSize: 16,
+              fontFamily: 'monospace', letterSpacing: 1,
+              marginBottom: 12,
+            }}
+          />
+          {!submitted && (
+            <button onClick={handleFillSubmit} disabled={!userInput.trim()} style={{
+              width: '100%', background: userInput.trim() ? C.amber : C.border,
+              color: userInput.trim() ? C.bg : C.textDim, border: 'none',
+              padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+              marginBottom: 12,
+            }}>VÉRIFIER</button>
+          )}
+        </>
+      )}
+
+      {/* Feedback global */}
+      {submitted && (
+        <>
+          <div style={{
+            padding: 12, borderRadius: 8, marginBottom: 12,
+            background: feedback === 'correct' ? 'rgba(45,212,191,0.08)' : 'rgba(239,68,68,0.08)',
+            border: `0.5px solid ${feedback === 'correct' ? C.teal : C.red}`,
+          }}>
+            <p style={{ margin: '0 0 4px', fontSize: 13, color: feedback === 'correct' ? C.teal : C.red, fontWeight: 500 }}>
+              {feedback === 'correct' ? '✓ Correct' : '✗ Incorrect'}
+            </p>
+            <p style={{ margin: 0, fontSize: 12, color: C.textDim }}>
+              <span className="hanzi" style={{ fontSize: 14, color: C.text }}>{word.hanzi}</span>
+              <span style={{ marginLeft: 8 }}>{word.pinyin}</span>
+              <span style={{ marginLeft: 8, color: C.textFaint }}>· {word.fr}</span>
+            </p>
+          </div>
+          <button onClick={handleNext} style={{
+            width: '100%', background: C.teal, color: C.bg, border: 'none',
+            padding: 13, borderRadius: 8, fontWeight: 600, fontSize: 14, letterSpacing: 0.5,
+          }}>SUIVANT →</button>
+        </>
+      )}
     </div>
   );
 }// Mount
