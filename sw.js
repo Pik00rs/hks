@@ -1,5 +1,5 @@
 // Service Worker — cache tout ce qu'il faut pour le mode hors-ligne
-const CACHE_NAME = 'hsk-trainer-v4';
+const CACHE_NAME = 'hsk-trainer-v5';
 const ASSETS = [
   './',
   './index.html',
